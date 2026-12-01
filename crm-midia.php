@@ -13,7 +13,7 @@ require_once __DIR__ . '/lib/Crm.php';
 exigirDesenvolvedor();
 crmGarantirTabelas($pdo);
 
-$stmt = $pdo->prepare("SELECT * FROM crm_mensagens WHERE id = ? AND tipo = 'midia'");
+$stmt = $pdo->prepare("SELECT m.*, c.conta AS conversa_conta FROM crm_mensagens m JOIN crm_conversas c ON c.id = m.conversa_id WHERE m.id = ? AND m.tipo = 'midia'");
 $stmt->execute([(int) ($_GET['m'] ?? 0)]);
 $mensagem = $stmt->fetch(PDO::FETCH_ASSOC);
 

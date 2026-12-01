@@ -1284,3 +1284,67 @@ Conferência do commit `6b3f972` refeita do zero, num MariaDB temporário com co
 - **Atualização do banco:** um banco criado com o `schema.sql` da versão anterior (v6), com colação `utf8mb4_unicode_ci`, foi para a v7 sozinho no primeiro acesso. `crm_vendas.conversa_id` passou a aceitar vazio e o funil fechou uma venda sem conversa.
 - **Telas:** `crm.php`, conversa aberta, Funil, Envios (pesquisa e quem sumiu), Ajustes do CRM (menu e IA), Relatórios, Clientes, Limpar duplicados e Dashboard abriram com HTTP 200, sem erro de PHP no log. No navegador, o console ficou sem erro de JavaScript no CRM e no Funil.
 - Para subir nesta revisão: `lib/CrmPesquisa.php` e `lib/CrmIa.php`.
+
+## 🔀 CRM 01/12/2026: abas só com as conversas delas e duas contas por canal
+
+### Abas da lista (correção)
+Antes, a conversa aberta aparecia em **todas** as abas (Todas, Aguardando, Não lidas, Abertas, Minhas e Encerradas), fixada no topo com o aviso "Aberta agora · fora deste filtro" (item 9 da revisão de navegação). Isso parecia um erro: a mesma pessoa aparecia em "Encerradas" mesmo com a conversa aberta.
+
+Agora cada aba lista **só as conversas que pertencem a ela**. A conversa que você estava lendo continua aberta no centro ao trocar de aba (isso não mudou), mas só entra na lista das abas em que ela se encaixa. O aviso "fora deste filtro" e o CSS dele (`.crm-item--fora`, `.crm-selo--fora`) saíram.
+
+### Duas contas de WhatsApp, Messenger e Instagram (`lib/CrmContas.php`)
+O CRM aceita uma segunda conta em cada canal: outro número de WhatsApp, outra Página do Facebook (Messenger) e outro Instagram. Tudo cai na mesma caixa de conversas, e **cada conversa responde pela conta que recebeu**.
+
+**Como ligar a segunda conta.** No `config.php` (fora da `public_html`), repita as variáveis com `_2` no fim:
+
+| Variável | Para quê |
+| --- | --- |
+| `WA_PHONE_NUMBER_ID_2` | id do 2º número de WhatsApp |
+| `WA_WABA_ID_2` e `WA_ACCESS_TOKEN_2` | só se o 2º número estiver em outra conta do WhatsApp Business. Vazios = usam os da conta 1 |
+| `META_PAGE_ID_2` e `META_PAGE_TOKEN_2` | 2ª Página do Facebook (Messenger) |
+| `META_IG_ID_2` | 2º Instagram profissional. Ele precisa da Página 2, porque responde pelo token dela |
+| `WA_NOME`, `WA_NOME_2`, `META_PAGE_NOME`, `META_PAGE_NOME_2`, `META_IG_NOME`, `META_IG_NOME_2` | nomes que aparecem no CRM (ex.: "Pampulha" e "Casarão"). Vazios = "WhatsApp 1", "WhatsApp 2"... |
+
+O `config.example.php` já traz essas linhas. O **webhook é o mesmo**: na Meta, ligue o 2º número, a 2ª Página e o 2º Instagram ao mesmo app, com a mesma URL e os mesmos campos. Em **Ajustes do CRM > Conexão** aparecem a situação das variáveis da conta 2 e os botões "Testar conexão" e "Assinar eventos da Página" de cada conta. Mensagem de um número, Página ou Instagram que não está no `config.php` continua sendo ignorada.
+
+**No dia a dia:**
+- Na lista e no topo da conversa aparece um selo com o nome da conta (só quando o canal tem duas contas).
+- O filtro de canal ganhou as contas: "WhatsApp (todas as contas)", "· Pampulha", "· Casarão"...
+- **Nova conversa:** com dois números de WhatsApp aparece "Enviar pelo número".
+- Envio em lote, lembretes, aniversários, pesquisa e retorno usam a conversa mais recente da pessoa, em qualquer número. Quem nunca falou com a casa recebe pelo número 1.
+- **Modelos:** "Sincronizar modelos" lê as duas contas do WhatsApp Business, quando são diferentes, e junta a lista. Para um modelo sair pelos dois números, ele precisa existir com o mesmo nome e idioma nas duas contas.
+- **Simulador:** com duas contas aparece "Conta que recebe".
+- A mesma pessoa pode ter uma conversa com cada número. São conversas separadas, como no celular.
+
+**Como funciona por dentro:**
+- A coluna nova `crm_conversas.conta` guarda o id da conta que recebeu: o `phone_number_id`, o id da Página ou o id do Instagram.
+- Vazio quer dizer conta 1. Assim, todas as conversas de antes continuam na conta principal sem precisar converter nada.
+- A chave única passou de (canal, contato) para (canal, conta, contato).
+- Antes de cada envio, download de arquivo ou consulta à Meta de uma conversa, `crmUsarContaDaConversa()` troca os campos `wa_*`, `page_*` e `ig_id` que `crmConfig()` devolve, e `lib/MetaApi.php` passa a falar com aquela conta.
+- Os dados brutos do config ficam em `crmConfigBase()`.
+
+**Banco:** versão 8 do CRM. Ele se atualiza sozinho no primeiro acesso: cria a coluna `conta` e troca a chave única. O `schema.sql` também foi atualizado.
+
+### Testes (01/12/2026)
+Foram feitos com um banco MariaDB temporário, uma Graph API simulada que registra para qual conta e com qual token cada chamada saiu, e `php -S` local, entrando como desenvolvedor:
+- **Recebimento:** mensagens para o número 1, o número 2, a Página 1, a Página 2 e o Instagram 2 criaram 5 conversas, cada uma com a conta certa. Um número e um Instagram que não estão no config foram ignorados.
+- **Envio:** cada resposta saiu pela conta da conversa:
+  - WhatsApp 2: `/222/messages`, com o token herdado da conta 1;
+  - WhatsApp 1: `/111/messages`, logo em seguida, sem "grudar" na conta anterior;
+  - Messenger 2 e Instagram 2: `/p2/messages`, com o token da Página 2;
+  - Messenger 1: `/p1/messages`.
+- **Conversa nova:** quem falou por último com o número 2 continuou nele. Um contato novo nasceu no número 1.
+- **Modelos:** a sincronização juntou os modelos das duas contas do WhatsApp Business.
+- **Ajustes do CRM:** o "Testar conexão" da conta 2 consultou a Página 2. O simulador com "Conta que recebe = 2" criou a conversa no número 2.
+- **Atualização do banco:** um banco na versão 7, com a chave antiga, foi para a 8 sozinho. As conversas antigas ficaram na conta 1, e uma mensagem nova do mesmo contato entrou na mesma conversa.
+- **Abas:** com uma conversa aberta e não encerrada:
+  - Encerradas mostrou só a conversa encerrada;
+  - Minhas mostrou só a conversa com responsável;
+  - Abertas, Aguardando e Não lidas mostraram só as conversas certas.
+- **Filtro por conta:** "· Casarão" mostrou só a conversa do número 2.
+- Nenhum erro de PHP no servidor nem de JavaScript no console. Não foi testado com a Meta de verdade nem na Hostinger.
+
+### Arquivos
+- **Novo:** `lib/CrmContas.php`.
+- **Alterados:** `crm.php`, `crm-configuracoes.php`, `crm-midia.php`, `lib/Crm.php`, `lib/CrmTela.php`, `lib/CrmMenu.php`, `lib/CrmMidia.php`, `style.css`, `config.example.php` e `schema.sql`.
+- **Só pela versão nova do CSS** (`20261201-18`): `area-reservas.php`, `clientes.php`, `clientes-duplicados.php`, `crm-envios.php`, `crm-funil.php`, `crm-relatorios.php`, `dashboard.php`, `funcionarios.php`, `historico.php`, `logs.php`, `mesas.php`, `painel-reservas.php`, `tipos-reserva.php` e `trocar-senha.php`.

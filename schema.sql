@@ -107,6 +107,7 @@ CREATE TABLE IF NOT EXISTS crm_conversas (
     id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     canal VARCHAR(20) NOT NULL,
     contato_externo VARCHAR(64) NOT NULL,
+    conta VARCHAR(64) NOT NULL DEFAULT '',
     nome_contato VARCHAR(200) NOT NULL DEFAULT '',
     usuario_social VARCHAR(100) NULL,
     telefone VARCHAR(20) NULL,
@@ -124,7 +125,7 @@ CREATE TABLE IF NOT EXISTS crm_conversas (
     aviso_ausencia_em DATETIME NULL,
     menu_em DATETIME NULL,
     criado_em DATETIME NOT NULL,
-    UNIQUE KEY uq_crm_conversa_contato (canal, contato_externo),
+    UNIQUE KEY uq_crm_conversa_conta (canal, conta, contato_externo),
     KEY idx_crm_conversa_ultima (ultima_msg_em),
     KEY idx_crm_conversa_cliente (cliente_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

@@ -141,6 +141,8 @@ function crmMidiaConteudo(array $mensagem): ?string
         return null;
     }
 
+    // O arquivo do WhatsApp só sai com o token do número que recebeu (conversa_conta vem do JOIN de quem chama).
+    crmUsarConta('whatsapp', (string) ($mensagem['conversa_conta'] ?? ''));
     $config = crmConfig();
     $conteudo = null;
     if (!empty($mensagem['midia_id']) && crmWhatsappConfigurado()) {
@@ -326,6 +328,7 @@ function crmEnviarMidia(PDO $pdo, array $conversa, string $conteudo, string $nom
 
     // Resposta citando: o arquivo leva a citação (no Messenger, que sobe o arquivo junto, ela fica só no CRM).
     $citada = crmMensagemCitada($pdo, $conversa, $respostaA);
+    crmUsarContaDaConversa($conversa);
     if ($canal === 'whatsapp') {
         $resultado = metaWaEnviarArquivo($conversa['contato_externo'], $tipo, $conteudo, $mime, $nome, $legendaJunto ? $legenda : '', $citada['meta_id'] ?? null);
     } elseif ($canal === 'messenger') {

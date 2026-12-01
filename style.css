@@ -5629,8 +5629,6 @@ button.crm-reacao:focus-visible { background: #fde6dc; }
 .crm-aba.is-ativa .crm-aba-contador--neutro { background: var(--primary-color); color: #fff; }
 .painel-reservas--casarao .crm-aba.is-ativa .crm-aba-contador--neutro { background: #1b5e20; }
 
-.crm-item--fora { background: #f6f7f9; box-shadow: inset 3px 0 0 #8a94a6; }
-.crm-selo--fora { background: #e7ebf1; color: #3e4a5c; }
 
 .crm-botao-inicio {
     background: #fff;
@@ -6029,3 +6027,7 @@ button.crm-reacao:focus-visible { background: #fde6dc; }
 .crm-dup-grupo.is-ignorado { opacity: 0.75; }
 .crm-dup-campos { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); margin-top: 8px; }
 .crm-dup-ignorar { margin-top: 8px; }
+
+/* Duas contas no mesmo canal (01/12/2026): nome da conta na lista e no topo da conversa. */
+.crm-selo--conta { background: #eaf1fb; color: #24457a; white-space: nowrap; flex-shrink: 0; }
+.crm-item-topo .crm-selo--conta { font-size: 0.68rem; padding: 1px 6px; }

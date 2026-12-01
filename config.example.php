@@ -22,6 +22,22 @@ $META_PAGE_ID = '';        // ID da Página do Facebook (Messenger)
 $META_PAGE_TOKEN = '';     // Token de acesso da Página (permanente, gerado pelo Usuário do sistema)
 $META_IG_ID = '';          // ID do Instagram profissional ligado à Página (o "Testar conexão" mostra)
 $META_GRAPH_VERSION = 'v23.0';
+// Segunda conta (opcional): outro número de WhatsApp, outra Página e/ou outro Instagram. Cada conversa
+// responde pela conta que recebeu. Vazio = não usa. WA_WABA_ID_2 e WA_ACCESS_TOKEN_2 vazios usam os da
+// conta 1 (dois números do mesmo negócio). O Instagram 2 precisa da Página 2 (responde pelo token dela).
+$WA_PHONE_NUMBER_ID_2 = '';
+$WA_WABA_ID_2 = '';
+$WA_ACCESS_TOKEN_2 = '';
+$META_PAGE_ID_2 = '';
+$META_PAGE_TOKEN_2 = '';
+$META_IG_ID_2 = '';
+// Nomes que aparecem no CRM quando há duas contas no canal (vazio = "WhatsApp 1", "WhatsApp 2"...):
+$WA_NOME = '';             // ex.: 'Pampulha'
+$WA_NOME_2 = '';           // ex.: 'Casarão'
+$META_PAGE_NOME = '';
+$META_PAGE_NOME_2 = '';
+$META_IG_NOME = '';
+$META_IG_NOME_2 = '';
 // Estimativa de custo (tabela da Meta para o Brasil, em dólar por mensagem):
 $CRM_DOLAR = 5.40;
 $CRM_IOF = 0.035;

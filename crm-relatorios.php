@@ -153,7 +153,7 @@ $maiorEsperaHora = max(1, ...array_map(fn ($x) => (float) ($x ?? 0), $relatorio[
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CRM: relatórios - Churrascaria Pampulha</title>
-    <link rel="stylesheet" href="style.css?v=20261201-17">
+    <link rel="stylesheet" href="style.css?v=20261201-18">
     <link rel="stylesheet" href="crm-relatorios.css?v=20261201-3">
     <?php include __DIR__ . '/pwa-head.php'; ?>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">

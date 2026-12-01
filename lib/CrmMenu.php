@@ -137,6 +137,7 @@ function crmEnviarInterativo(PDO $pdo, array $conversa, string $texto, array $op
     }
 
     $humanAgent = $janela['estado'] === 'human_agent';
+    crmUsarContaDaConversa($conversa);
     if ($conversa['canal'] === 'whatsapp') {
         $resultado = metaWaEnviarInterativo($conversa['contato_externo'], $texto, $itens, $tituloLista);
     } else {

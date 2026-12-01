@@ -26,42 +26,47 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verificarCsrf();
     $acao = (string) ($_POST['acao'] ?? '');
 
+    // Teste de conexão e assinatura: valem para a conta do botão (1, 2...; lib/CrmContas.php).
+    $indiceConta = max(1, min(CRM_CONTAS_MAX, (int) ($_POST['indice'] ?? 1)));
+    crmContaAtiva($indiceConta);
+    $rotuloConta = $indiceConta > 1 ? ' (conta ' . $indiceConta . ')' : '';
+
     if ($acao === 'testar_whatsapp') {
         if (!crmWhatsappConfigurado()) {
-            crmConfigAvisar('erro', 'Preencha WA_PHONE_NUMBER_ID e WA_ACCESS_TOKEN no config.php.', 'conexao');
+            crmConfigAvisar('erro', 'Preencha WA_PHONE_NUMBER_ID' . ($indiceConta > 1 ? '_' . $indiceConta : '') . ' e WA_ACCESS_TOKEN no config.php.', 'conexao');
         }
         $info = metaWaNumeroInfo();
         if (isset($info['erro'])) {
-            crmConfigAvisar('erro', 'WhatsApp: ' . $info['erro'], 'conexao');
+            crmConfigAvisar('erro', 'WhatsApp' . $rotuloConta . ': ' . $info['erro'], 'conexao');
         }
-        $_SESSION['crm_teste_whatsapp'] = [
+        $_SESSION['crm_teste_whatsapp'][$indiceConta] = [
             'numero' => (string) ($info['display_phone_number'] ?? '---'),
             'nome' => (string) ($info['verified_name'] ?? '---'),
             'qualidade' => (string) ($info['quality_rating'] ?? '---'),
             'em' => crmAgora(),
         ];
-        crmConfigAvisar('ok', 'WhatsApp conectado.', 'conexao');
+        crmConfigAvisar('ok', 'WhatsApp' . $rotuloConta . ' conectado.', 'conexao');
     }
 
     if ($acao === 'testar_pagina') {
         if (!crmPaginaConfigurada()) {
-            crmConfigAvisar('erro', 'Preencha META_PAGE_ID e META_PAGE_TOKEN no config.php.', 'conexao');
+            crmConfigAvisar('erro', 'Preencha META_PAGE_ID' . ($indiceConta > 1 ? '_' . $indiceConta : '') . ' e META_PAGE_TOKEN' . ($indiceConta > 1 ? '_' . $indiceConta : '') . ' no config.php.', 'conexao');
         }
         $info = metaPaginaInfo();
         if (isset($info['erro'])) {
-            crmConfigAvisar('erro', 'Página: ' . $info['erro'], 'conexao');
+            crmConfigAvisar('erro', 'Página' . $rotuloConta . ': ' . $info['erro'], 'conexao');
         }
-        $_SESSION['crm_teste_pagina'] = [
+        $_SESSION['crm_teste_pagina'][$indiceConta] = [
             'nome' => (string) ($info['name'] ?? '---'),
             'ig_id' => (string) ($info['instagram_business_account']['id'] ?? ''),
             'ig_usuario' => (string) ($info['instagram_business_account']['username'] ?? ''),
             'em' => crmAgora(),
         ];
-        crmConfigAvisar('ok', 'Página conectada.', 'conexao');
+        crmConfigAvisar('ok', 'Página' . $rotuloConta . ' conectada.', 'conexao');
     }
 
     if ($acao === 'assinar_pagina') {
-        $resultado = crmPaginaConfigurada() ? metaPaginaAssinarApp() : ['ok' => false, 'erro' => 'Preencha META_PAGE_ID e META_PAGE_TOKEN no config.php.'];
+        $resultado = crmPaginaConfigurada() ? metaPaginaAssinarApp() : ['ok' => false, 'erro' => 'Preencha META_PAGE_ID' . ($indiceConta > 1 ? '_' . $indiceConta : '') . ' e META_PAGE_TOKEN' . ($indiceConta > 1 ? '_' . $indiceConta : '') . ' no config.php.'];
         crmConfigAvisar($resultado['ok'] ? 'ok' : 'erro', $resultado['ok'] ? 'Eventos da Página assinados: mensagens e ecos vão chegar ao webhook.' : $resultado['erro'], 'conexao');
     }
 
@@ -112,6 +117,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($acao === 'simular') {
         $canal = array_key_exists($_POST['canal'] ?? '', CRM_CANAIS) ? $_POST['canal'] : 'whatsapp';
+        // Conta que recebe (com duas contas no canal): o id dela vai no evento, como a Meta faria.
+        $contaSimulada = '';
+        foreach (crmContasDoCanal($canal) as $item) {
+            if ($item['indice'] === (int) ($_POST['conta_indice'] ?? 1)) {
+                $contaSimulada = $item['conta'];
+            }
+        }
+        $idRecebido = crmIdRecebimento($canal, $contaSimulada);
         $texto = crmLimparTexto((string) ($_POST['texto'] ?? ''), 4096);
         $nome = crmLimparTexto((string) ($_POST['nome'] ?? ''), 200);
         $agora = time();
@@ -144,10 +157,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 crmConfigAvisar('erro', 'Para simular uma reação, escreva só o emoji na mensagem (ex.: 👍).', 'simulador');
             }
             $contato = $canal === 'whatsapp' ? crmTelefoneParaWhatsapp((string) ($_POST['contato'] ?? '')) : crmSoDigitos((string) ($_POST['contato'] ?? ''));
-            $conversaReacao = $canal === 'whatsapp' ? crmConversaPorTelefone($pdo, $contato) : null;
+            $conversaReacao = $canal === 'whatsapp' ? crmConversaPorTelefone($pdo, $contato, $contaSimulada) : null;
             if ($conversaReacao === null && $contato !== '') {
-                $stmt = $pdo->prepare('SELECT * FROM crm_conversas WHERE canal = ? AND contato_externo = ?');
-                $stmt->execute([$canal, $contato]);
+                $stmt = $pdo->prepare('SELECT * FROM crm_conversas WHERE canal = ? AND conta = ? AND contato_externo = ?');
+                $stmt->execute([$canal, $contaSimulada, $contato]);
                 $conversaReacao = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
             }
             if ($conversaReacao === null || $conversaReacao['canal'] !== $canal) {
@@ -171,14 +184,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'field' => 'messages',
                     'value' => [
                         'messaging_product' => 'whatsapp',
-                        'metadata' => ['phone_number_id' => $config['wa_phone_number_id'] ?: 'simulado'],
+                        'metadata' => ['phone_number_id' => $idRecebido],
                         'contacts' => [['wa_id' => $conversaReacao['contato_externo'], 'profile' => ['name' => $nome]]],
                         'messages' => [['id' => $idMensagem, 'from' => $conversaReacao['contato_externo'], 'timestamp' => (string) $agora,
                             'type' => 'reaction', 'reaction' => ['message_id' => $alvoMetaId, 'emoji' => $texto]]],
                     ],
                 ]]]]];
             } else {
-                $entrada = $canal === 'messenger' ? ($config['page_id'] ?: '1000000000') : ($config['ig_id'] ?: '1000000001');
+                $entrada = $idRecebido;
                 $payload = ['object' => $canal === 'messenger' ? 'page' : 'instagram', 'entry' => [['id' => $entrada, 'time' => $agora * 1000, 'messaging' => [[
                     'sender' => ['id' => $conversaReacao['contato_externo']],
                     'recipient' => ['id' => $entrada],
@@ -201,7 +214,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'field' => 'messages',
                 'value' => [
                     'messaging_product' => 'whatsapp',
-                    'metadata' => ['phone_number_id' => $config['wa_phone_number_id'] ?: 'simulado'],
+                    'metadata' => ['phone_number_id' => $idRecebido],
                     'contacts' => [['wa_id' => $de, 'profile' => ['name' => $nome]]],
                     'messages' => [$arquivoSimulado !== null
                         ? ['id' => $idMensagem, 'from' => $de, 'timestamp' => (string) $agora, 'type' => $tipoSimulado,
@@ -214,7 +227,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (strlen($pessoa) < 5) {
                 $pessoa = (string) random_int(1000000000000, 9999999999999);
             }
-            $entrada = $canal === 'messenger' ? ($config['page_id'] ?: '1000000000') : ($config['ig_id'] ?: '1000000001');
+            $entrada = $idRecebido;
             $payload = ['object' => $canal === 'messenger' ? 'page' : 'instagram', 'entry' => [['id' => $entrada, 'time' => $agora * 1000, 'messaging' => [[
                 'sender' => ['id' => $pessoa],
                 'recipient' => ['id' => $entrada],
@@ -434,8 +447,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 $aviso = $_SESSION['crm_aviso'] ?? null;
 unset($_SESSION['crm_aviso']);
-$testeWhatsapp = $_SESSION['crm_teste_whatsapp'] ?? null;
-$testePagina = $_SESSION['crm_teste_pagina'] ?? null;
+// Resultado do último teste, por conta (o formato antigo, sem conta, vale como conta 1).
+$testesWhatsapp = $_SESSION['crm_teste_whatsapp'] ?? [];
+$testesWhatsapp = isset($testesWhatsapp['em']) ? [1 => $testesWhatsapp] : (array) $testesWhatsapp;
+$testesPagina = $_SESSION['crm_teste_pagina'] ?? [];
+$testesPagina = isset($testesPagina['em']) ? [1 => $testesPagina] : (array) $testesPagina;
 
 $esquema = !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off' ? 'https' : 'http';
 $caminhoBase = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '/')), '/');
@@ -469,13 +485,33 @@ $custo = crmCustoMes($pdo, $mesCusto);
 $checagens = [
     ['META_APP_SECRET (assinatura do webhook)', $config['app_secret'] !== '', crmMascarar($config['app_secret'])],
     ['META_VERIFY_TOKEN (verificação do webhook)', $config['verify_token'] !== '', crmMascarar($config['verify_token'])],
-    ['WA_PHONE_NUMBER_ID (número do WhatsApp)', $config['wa_phone_number_id'] !== '', $config['wa_phone_number_id']],
-    ['WA_WABA_ID (conta do WhatsApp, para os modelos)', $config['wa_waba_id'] !== '', $config['wa_waba_id']],
-    ['WA_ACCESS_TOKEN (token do WhatsApp)', $config['wa_token'] !== '', crmMascarar($config['wa_token'])],
-    ['META_PAGE_ID (Página do Facebook)', $config['page_id'] !== '', $config['page_id']],
-    ['META_PAGE_TOKEN (token da Página)', $config['page_token'] !== '', crmMascarar($config['page_token'])],
-    ['META_IG_ID (Instagram profissional)', $config['ig_id'] !== '', $config['ig_id']],
 ];
+// Conta 1 sempre; as outras (WA_PHONE_NUMBER_ID_2...) só quando algum campo delas está preenchido.
+$contasConfig = $config['contas'];
+foreach ($contasConfig as $indiceConta => $contaConfig) {
+    $sufixo = $indiceConta > 1 ? '_' . $indiceConta : '';
+    $usada = $indiceConta === 1 || $contaConfig['wa_phone_number_id'] !== '' || $contaConfig['page_id'] !== '' || $contaConfig['ig_id'] !== '';
+    if (!$usada) {
+        continue;
+    }
+    $daConta = $indiceConta > 1 ? ', conta ' . $indiceConta : '';
+    $herdado = $indiceConta > 1 ? ' (vazio = o mesmo da conta 1)' : '';
+    $checagens[] = ['WA_PHONE_NUMBER_ID' . $sufixo . ' (número do WhatsApp' . $daConta . ')', $contaConfig['wa_phone_number_id'] !== '', $contaConfig['wa_phone_number_id']];
+    if ($indiceConta === 1 || $contaConfig['wa_phone_number_id'] !== '') {
+        $checagens[] = ['WA_WABA_ID' . $sufixo . ' (conta do WhatsApp, para os modelos' . $daConta . ')' . $herdado, $contaConfig['wa_waba_id'] !== '', $contaConfig['wa_waba_id']];
+        $checagens[] = ['WA_ACCESS_TOKEN' . $sufixo . ' (token do WhatsApp' . $daConta . ')' . $herdado, $contaConfig['wa_token'] !== '', crmMascarar($contaConfig['wa_token'])];
+    }
+    $checagens[] = ['META_PAGE_ID' . $sufixo . ' (Página do Facebook' . $daConta . ')', $contaConfig['page_id'] !== '', $contaConfig['page_id']];
+    $checagens[] = ['META_PAGE_TOKEN' . $sufixo . ' (token da Página' . $daConta . ')', $contaConfig['page_token'] !== '', crmMascarar($contaConfig['page_token'])];
+    $checagens[] = ['META_IG_ID' . $sufixo . ' (Instagram profissional' . $daConta . ')', $contaConfig['ig_id'] !== '', $contaConfig['ig_id']];
+}
+// Conta 2 só de Instagram precisa da Página 2 (o Instagram responde pelo token da Página ligada a ele).
+$avisoContas = [];
+foreach ($contasConfig as $indiceConta => $contaConfig) {
+    if ($indiceConta > 1 && $contaConfig['ig_id'] !== '' && ($contaConfig['page_id'] === '' || $contaConfig['page_token'] === '')) {
+        $avisoContas[] = 'O Instagram da conta ' . $indiceConta . ' precisa da Página ligada a ele: preencha META_PAGE_ID_' . $indiceConta . ' e META_PAGE_TOKEN_' . $indiceConta . '.';
+    }
+}
 
 function crmDinheiro(float $valor): string
 {
@@ -490,7 +526,7 @@ $avisosTecnicos = crmVerAvisosTecnicos();
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Ajustes do CRM - Churrascaria Pampulha</title>
-    <link rel="stylesheet" href="style.css?v=20261201-17">
+    <link rel="stylesheet" href="style.css?v=20261201-18">
     <?php include __DIR__ . '/pwa-head.php'; ?>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
@@ -544,37 +580,59 @@ $avisosTecnicos = crmVerAvisosTecnicos();
                     </tbody>
                 </table></div>
 
+                <?php foreach ($avisoContas as $textoAviso): ?>
+                    <p class="crm-faixa crm-faixa--aviso"><i class="fa-solid fa-triangle-exclamation"></i> <?= e($textoAviso) ?></p>
+                <?php endforeach; ?>
+                <p class="crm-ajuda"><strong>Duas contas no mesmo canal</strong> (dois WhatsApp, duas Páginas, dois Instagram): repita as variáveis no <code>config.php</code> com <code>_2</code> no fim (<code>WA_PHONE_NUMBER_ID_2</code>, <code>META_PAGE_ID_2</code>, <code>META_PAGE_TOKEN_2</code>, <code>META_IG_ID_2</code>...) e, se quiser, dê nomes com <code>WA_NOME</code>/<code>WA_NOME_2</code>, <code>META_PAGE_NOME</code>/<code>META_PAGE_NOME_2</code> e <code>META_IG_NOME</code>/<code>META_IG_NOME_2</code>. O webhook é o mesmo; cada conversa responde pela conta que recebeu. Passo a passo no README.</p>
+
                 <div class="crm-config-grade">
-                    <div>
-                        <h4><i class="fa-brands fa-whatsapp"></i> WhatsApp</h4>
-                        <?php if ($testeWhatsapp !== null): ?>
-                            <p class="crm-ajuda">Último teste (<?= e(crmFormatarDataHora($testeWhatsapp['em'])) ?>): <strong><?= e($testeWhatsapp['nome']) ?></strong> · <?= e($testeWhatsapp['numero']) ?> · qualidade <?= e($testeWhatsapp['qualidade']) ?></p>
+                    <?php foreach ($contasConfig as $indiceConta => $contaConfig): ?>
+                        <?php
+                        $mostrarWa = $indiceConta === 1 || $contaConfig['wa_phone_number_id'] !== '';
+                        $mostrarPagina = $indiceConta === 1 || $contaConfig['page_id'] !== '' || $contaConfig['ig_id'] !== '';
+                        $tituloConta = $indiceConta > 1 ? ' (conta ' . $indiceConta . ')' : (crmTemVariasContas() ? ' (conta 1)' : '');
+                        $testeWhatsapp = $testesWhatsapp[$indiceConta] ?? null;
+                        $testePagina = $testesPagina[$indiceConta] ?? null;
+                        $sufixoIg = $indiceConta > 1 ? '_' . $indiceConta : '';
+                        ?>
+                        <?php if ($mostrarWa): ?>
+                            <div>
+                                <h4><i class="fa-brands fa-whatsapp"></i> WhatsApp<?= e($tituloConta) ?></h4>
+                                <?php if ($testeWhatsapp !== null): ?>
+                                    <p class="crm-ajuda">Último teste (<?= e(crmFormatarDataHora($testeWhatsapp['em'])) ?>): <strong><?= e($testeWhatsapp['nome']) ?></strong> · <?= e($testeWhatsapp['numero']) ?> · qualidade <?= e($testeWhatsapp['qualidade']) ?></p>
+                                <?php endif; ?>
+                                <form method="POST" action="crm-configuracoes.php">
+                                    <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
+                                    <input type="hidden" name="acao" value="testar_whatsapp">
+                                    <input type="hidden" name="indice" value="<?= (int) $indiceConta ?>">
+                                    <button type="submit" class="btn btn-outline btn-sm"><i class="fa-solid fa-vial"></i>Testar conexão</button>
+                                </form>
+                            </div>
                         <?php endif; ?>
-                        <form method="POST" action="crm-configuracoes.php">
-                            <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
-                            <input type="hidden" name="acao" value="testar_whatsapp">
-                            <button type="submit" class="btn btn-outline btn-sm"><i class="fa-solid fa-vial"></i>Testar conexão</button>
-                        </form>
-                    </div>
-                    <div>
-                        <h4><i class="fa-brands fa-facebook-messenger"></i> Messenger e <i class="fa-brands fa-instagram"></i> Instagram</h4>
-                        <?php if ($testePagina !== null): ?>
-                            <p class="crm-ajuda">Último teste (<?= e(crmFormatarDataHora($testePagina['em'])) ?>): Página <strong><?= e($testePagina['nome']) ?></strong>
-                                <?= $testePagina['ig_id'] !== '' ? ' · Instagram @' . e($testePagina['ig_usuario']) . ' (ID ' . e($testePagina['ig_id']) . ', coloque em META_IG_ID)' : ' · nenhum Instagram profissional ligado à Página' ?></p>
+                        <?php if ($mostrarPagina): ?>
+                            <div>
+                                <h4><i class="fa-brands fa-facebook-messenger"></i> Messenger e <i class="fa-brands fa-instagram"></i> Instagram<?= e($tituloConta) ?></h4>
+                                <?php if ($testePagina !== null): ?>
+                                    <p class="crm-ajuda">Último teste (<?= e(crmFormatarDataHora($testePagina['em'])) ?>): Página <strong><?= e($testePagina['nome']) ?></strong>
+                                        <?= $testePagina['ig_id'] !== '' ? ' · Instagram @' . e($testePagina['ig_usuario']) . ' (ID ' . e($testePagina['ig_id']) . ', coloque em META_IG_ID' . e($sufixoIg) . ')' : ' · nenhum Instagram profissional ligado à Página' ?></p>
+                                <?php endif; ?>
+                                <div class="crm-botoes">
+                                    <form method="POST" action="crm-configuracoes.php">
+                                        <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
+                                        <input type="hidden" name="acao" value="testar_pagina">
+                                        <input type="hidden" name="indice" value="<?= (int) $indiceConta ?>">
+                                        <button type="submit" class="btn btn-outline btn-sm"><i class="fa-solid fa-vial"></i>Testar conexão</button>
+                                    </form>
+                                    <form method="POST" action="crm-configuracoes.php">
+                                        <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
+                                        <input type="hidden" name="acao" value="assinar_pagina">
+                                        <input type="hidden" name="indice" value="<?= (int) $indiceConta ?>">
+                                        <button type="submit" class="btn btn-outline btn-sm"><i class="fa-solid fa-bell"></i>Assinar eventos da Página</button>
+                                    </form>
+                                </div>
+                            </div>
                         <?php endif; ?>
-                        <div class="crm-botoes">
-                            <form method="POST" action="crm-configuracoes.php">
-                                <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
-                                <input type="hidden" name="acao" value="testar_pagina">
-                                <button type="submit" class="btn btn-outline btn-sm"><i class="fa-solid fa-vial"></i>Testar conexão</button>
-                            </form>
-                            <form method="POST" action="crm-configuracoes.php">
-                                <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
-                                <input type="hidden" name="acao" value="assinar_pagina">
-                                <button type="submit" class="btn btn-outline btn-sm"><i class="fa-solid fa-bell"></i>Assinar eventos da Página</button>
-                            </form>
-                        </div>
-                    </div>
+                    <?php endforeach; ?>
                 </div>
 
                 <h4><i class="fa-solid fa-link"></i> Webhook</h4>
@@ -1015,6 +1073,14 @@ $avisosTecnicos = crmVerAvisosTecnicos();
                                     <option value="<?= e($chaveCanal) ?>"><?= e($rotuloCanal) ?></option>
                                 <?php endforeach; ?>
                             </select></label>
+                        <?php if (crmTemVariasContas()): ?>
+                            <label class="crm-campo"><span>Conta que recebe</span>
+                                <select name="conta_indice">
+                                    <?php for ($indiceSim = 1; $indiceSim <= CRM_CONTAS_MAX; $indiceSim++): ?>
+                                        <option value="<?= $indiceSim ?>">Conta <?= $indiceSim ?><?= $indiceSim === 1 ? ' (principal)' : '' ?></option>
+                                    <?php endfor; ?>
+                                </select></label>
+                        <?php endif; ?>
                         <label class="crm-campo"><span>Telefone (WhatsApp) ou ID (Messenger/Instagram)</span><input type="text" name="contato" maxlength="30" placeholder="(31) 9XXXX-XXXX"></label>
                         <label class="crm-campo"><span>Nome do perfil</span><input type="text" name="nome" maxlength="200" placeholder="Maria Silva"></label>
                     </div>

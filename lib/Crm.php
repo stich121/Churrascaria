@@ -26,6 +26,7 @@ require_once __DIR__ . '/CrmMenu.php';
 require_once __DIR__ . '/CrmAgendadas.php';
 require_once __DIR__ . '/CrmClientes.php';
 require_once __DIR__ . '/CrmIa.php';
+require_once __DIR__ . '/CrmContas.php';
 
 const CRM_FUSO = 'America/Sao_Paulo';
 const CRM_JANELA_SEGUNDOS = 86400;          // 24 horas
@@ -33,7 +34,7 @@ const CRM_HUMAN_AGENT_SEGUNDOS = 604800;    // 7 dias
 const CRM_LIMITE_TEXTO_WHATSAPP = 4096;
 const CRM_LIMITE_TEXTO_PAGINA = 2000;
 const CRM_LIMITE_CORPO_WEBHOOK = 2097152;   // 2 MB
-const CRM_VERSAO_BANCO = 7;                // suba ao mudar tabelas: crmGarantirTabelas() atualiza sozinho
+const CRM_VERSAO_BANCO = 8;                // suba ao mudar tabelas: crmGarantirTabelas() atualiza sozinho
 const CRM_AUTOR_AUTOMATICO = 'CRM (automático)';
 
 // Respostas rápidas e etiquetas sugeridas: entram sozinhas uma vez (versão 4 do banco) se as tabelas
@@ -85,7 +86,23 @@ const CRM_CONFIRMACAO_DESCADASTRO = 'Tudo certo: você não receberá mais mensa
 
 // ── Configuração (vem do config.php, fora da public_html) ──────────────────────
 
+/**
+ * A configuração com os campos wa_*, page_* e ig_id da conta em uso (crmUsarConta(), lib/CrmContas.php).
+ * Sem troca de conta, vale a conta 1 (as variáveis de sempre do config.php).
+ */
 function crmConfig(): array
+{
+    $base = crmConfigBase();
+    $indice = crmContaAtiva();
+    if ($indice === 1 || !isset($base['contas'][$indice])) {
+        return $base;
+    }
+    $conta = $base['contas'][$indice];
+
+    return array_merge($base, array_intersect_key($conta, array_flip(['wa_phone_number_id', 'wa_waba_id', 'wa_token', 'page_id', 'page_token', 'ig_id'])));
+}
+
+function crmConfigBase(): array
 {
     static $config = null;
     if ($config !== null) {
@@ -120,18 +137,21 @@ function crmConfig(): array
         $baseIa = 'https://api.anthropic.com';
     }
 
+    $contas = crmLerContas($texto);
+
     return $config = [
+        'contas' => $contas,
         'ia_chave' => $texto('ANTHROPIC_API_KEY'),
         'ia_modelo' => $texto('CRM_IA_MODELO'),
         'ia_base' => $baseIa,
         'app_secret' => $texto('META_APP_SECRET'),
         'verify_token' => $texto('META_VERIFY_TOKEN'),
-        'wa_phone_number_id' => $texto('WA_PHONE_NUMBER_ID'),
-        'wa_waba_id' => $texto('WA_WABA_ID'),
-        'wa_token' => $texto('WA_ACCESS_TOKEN'),
-        'page_id' => $texto('META_PAGE_ID'),
-        'page_token' => $texto('META_PAGE_TOKEN'),
-        'ig_id' => $texto('META_IG_ID'),
+        'wa_phone_number_id' => $contas[1]['wa_phone_number_id'],
+        'wa_waba_id' => $contas[1]['wa_waba_id'],
+        'wa_token' => $contas[1]['wa_token'],
+        'page_id' => $contas[1]['page_id'],
+        'page_token' => $contas[1]['page_token'],
+        'ig_id' => $contas[1]['ig_id'],
         'graph_base' => $base,
         'graph_version' => $versao,
         'dolar' => $numero('CRM_DOLAR', 5.40),
@@ -424,6 +444,7 @@ function crmCriarTabelas(PDO $pdo): void
         id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
         canal VARCHAR(20) NOT NULL,
         contato_externo VARCHAR(64) NOT NULL,
+        conta VARCHAR(64) NOT NULL DEFAULT '',
         nome_contato VARCHAR(200) NOT NULL DEFAULT '',
         usuario_social VARCHAR(100) NULL,
         telefone VARCHAR(20) NULL,
@@ -440,7 +461,7 @@ function crmCriarTabelas(PDO $pdo): void
         ultima_msg_previa VARCHAR(200) NOT NULL DEFAULT '',
         aviso_ausencia_em DATETIME NULL,
         criado_em DATETIME NOT NULL,
-        UNIQUE KEY uq_crm_conversa_contato (canal, contato_externo),
+        UNIQUE KEY uq_crm_conversa_conta (canal, conta, contato_externo),
         KEY idx_crm_conversa_ultima (ultima_msg_em),
         KEY idx_crm_conversa_cliente (cliente_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
@@ -733,6 +754,11 @@ function crmCriarTabelas(PDO $pdo): void
         KEY idx_crm_ia_criado (criado_em)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 
+    // Versão 8 (01/12/2026): mais de uma conta por canal (lib/CrmContas.php). A mesma pessoa pode falar
+    // com os dois números: a conversa passa a ser única por canal + conta + contato.
+    crmGarantirColuna($pdo, 'crm_conversas', 'conta', "VARCHAR(64) NOT NULL DEFAULT '' AFTER contato_externo");
+    crmContaNaChaveUnica($pdo);
+
     // Conversas da versão 1: a última resposta da equipe sai das mensagens já gravadas.
     $pdo->exec(
         "UPDATE crm_conversas c SET ultima_msg_equipe_em = (
@@ -740,6 +766,29 @@ function crmCriarTabelas(PDO $pdo): void
             WHERE m.conversa_id = c.id AND m.direcao = 'saida' AND m.status <> 'falhou'
          ) WHERE c.ultima_msg_equipe_em IS NULL"
     );
+}
+
+/** Troca a chave única antiga (canal, contato) pela que inclui a conta. */
+function crmContaNaChaveUnica(PDO $pdo): void
+{
+    if (!$pdo->query("SHOW INDEX FROM crm_conversas WHERE Key_name = 'uq_crm_conversa_conta'")->fetch()) {
+        try {
+            $pdo->exec('ALTER TABLE crm_conversas ADD UNIQUE KEY uq_crm_conversa_conta (canal, conta, contato_externo)');
+        } catch (PDOException $e) {
+            if ((int) ($e->errorInfo[1] ?? 0) !== 1061) { // 1061 = outra requisição já criou
+                throw $e;
+            }
+        }
+    }
+    if ($pdo->query("SHOW INDEX FROM crm_conversas WHERE Key_name = 'uq_crm_conversa_contato'")->fetch()) {
+        try {
+            $pdo->exec('ALTER TABLE crm_conversas DROP INDEX uq_crm_conversa_contato');
+        } catch (PDOException $e) {
+            if ((int) ($e->errorInfo[1] ?? 0) !== 1091) { // 1091 = outra requisição já tirou
+                throw $e;
+            }
+        }
+    }
 }
 
 /** crm_vendas.conversa_id passa a aceitar vazio (venda de um orçamento do funil sem conversa). */
@@ -814,8 +863,11 @@ function crmMapaClientesPorChave(PDO $pdo, bool $recarregar = false): array
     return $mapa;
 }
 
-/** A conversa do WhatsApp de um telefone (com ou sem o nono dígito, com ou sem DDI). */
-function crmConversaPorTelefone(PDO $pdo, string $telefone): ?array
+/**
+ * A conversa do WhatsApp de um telefone (com ou sem o nono dígito, com ou sem DDI). Com dois números de
+ * WhatsApp, sem $conta vale a conversa mais recente da pessoa; com $conta, só a daquele número.
+ */
+function crmConversaPorTelefone(PDO $pdo, string $telefone, ?string $conta = null): ?array
 {
     $chave = crmChaveTelefone($telefone);
     if ($chave === null) {
@@ -825,6 +877,9 @@ function crmConversaPorTelefone(PDO $pdo, string $telefone): ?array
     $stmt = $pdo->prepare("SELECT * FROM crm_conversas WHERE canal = 'whatsapp' AND RIGHT(contato_externo, 8) = ? ORDER BY ultima_msg_em DESC");
     $stmt->execute([substr($chave, -8)]);
     foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $conversa) {
+        if ($conta !== null && (string) $conversa['conta'] !== $conta) {
+            continue;
+        }
         if (crmChaveTelefone((string) $conversa['contato_externo']) === $chave) {
             return $conversa;
         }
@@ -881,14 +936,25 @@ function crmBuscarCliente(PDO $pdo, ?int $id): ?array
 }
 
 /**
- * A conversa de um contato num canal (uma por pessoa e canal; ela reabre quando a pessoa volta).
- * Na primeira vez, no WhatsApp, já liga ao cliente cadastrado com o mesmo telefone.
+ * A conversa de um contato num canal e numa conta (uma por pessoa, canal e conta; ela reabre quando a
+ * pessoa volta). $conta: quem recebeu no webhook ('' = conta 1); null = a equipe é que vai escrever
+ * (nova conversa, envio em lote): usa a conversa mais recente da pessoa em qualquer conta do canal ou,
+ * se não houver, cria na conta 1. Na primeira vez, no WhatsApp, já liga ao cliente com o mesmo telefone.
  */
-function crmObterConversa(PDO $pdo, string $canal, string $externo, ?string $nomePerfil = null): array
+function crmObterConversa(PDO $pdo, string $canal, string $externo, ?string $nomePerfil = null, ?string $conta = null): array
 {
-    $stmt = $pdo->prepare('SELECT * FROM crm_conversas WHERE canal = ? AND contato_externo = ?');
-    $stmt->execute([$canal, $externo]);
-    $conversa = $stmt->fetch(PDO::FETCH_ASSOC);
+    $conversa = false;
+    if ($conta === null) {
+        $stmt = $pdo->prepare('SELECT * FROM crm_conversas WHERE canal = ? AND contato_externo = ? ORDER BY ultima_msg_em DESC, id LIMIT 1');
+        $stmt->execute([$canal, $externo]);
+        $conversa = $stmt->fetch(PDO::FETCH_ASSOC);
+        $conta = '';
+    }
+    $stmt = $pdo->prepare('SELECT * FROM crm_conversas WHERE canal = ? AND conta = ? AND contato_externo = ?');
+    if (!$conversa) {
+        $stmt->execute([$canal, $conta, $externo]);
+        $conversa = $stmt->fetch(PDO::FETCH_ASSOC);
+    }
 
     if ($conversa) {
         if ($nomePerfil !== null && $nomePerfil !== '' && $conversa['nome_contato'] === '') {
@@ -914,11 +980,11 @@ function crmObterConversa(PDO $pdo, string $canal, string $externo, ?string $nom
 
     $agora = crmAgora();
     $pdo->prepare(
-        'INSERT IGNORE INTO crm_conversas (canal, contato_externo, nome_contato, telefone, cliente_id, estado, criado_em, ultima_msg_em)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-    )->execute([$canal, $externo, mb_substr($nome, 0, 200, 'UTF-8'), $telefone, $clienteId, 'aberta', $agora, $agora]);
+        'INSERT IGNORE INTO crm_conversas (canal, contato_externo, conta, nome_contato, telefone, cliente_id, estado, criado_em, ultima_msg_em)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    )->execute([$canal, $externo, $conta, mb_substr($nome, 0, 200, 'UTF-8'), $telefone, $clienteId, 'aberta', $agora, $agora]);
 
-    $stmt->execute([$canal, $externo]);
+    $stmt->execute([$canal, $conta, $externo]);
 
     return $stmt->fetch(PDO::FETCH_ASSOC);
 }
@@ -1133,6 +1199,7 @@ function crmEnviarTexto(PDO $pdo, array $conversa, string $texto, array $autor, 
     }
 
     $citada = crmMensagemCitada($pdo, $conversa, (int) ($opcoes['resposta_a'] ?? 0));
+    crmUsarContaDaConversa($conversa);
     if ($conversa['canal'] === 'whatsapp') {
         $resultado = metaWaEnviarTexto($conversa['contato_externo'], $texto, $citada['meta_id'] ?? null);
     } else {
@@ -1222,6 +1289,7 @@ function crmEnviarTemplate(PDO $pdo, array $conversa, array $template, array $va
     if ($template['status'] !== 'APPROVED' || empty($template['suportado'])) {
         return $falha('Este modelo não está aprovado ou não é suportado pelo CRM.');
     }
+    crmUsarContaDaConversa($conversa);
     if (!empty($template['exemplo']) && crmWhatsappConfigurado()) {
         return $falha('Este é um modelo de exemplo, só para o modo de teste. Crie o modelo na Meta e clique em "Sincronizar modelos".');
     }
@@ -1347,7 +1415,11 @@ function crmAnalisarTemplate(array $componentes): array
     return ['corpo' => $corpo, 'variaveis' => $variaveis, 'suportado' => $motivo === null, 'motivo' => $motivo, 'botoes' => $botoes];
 }
 
-/** Busca os modelos na Meta e atualiza a tabela crm_templates. */
+/**
+ * Busca os modelos na Meta e atualiza a tabela crm_templates. Com dois números de WhatsApp em contas
+ * (WABA) diferentes, junta os modelos das duas: crie o modelo com o mesmo nome e idioma nas duas para
+ * ele sair pelos dois números.
+ */
 function crmSincronizarTemplates(PDO $pdo): array
 {
     $config = crmConfig();
@@ -1355,10 +1427,25 @@ function crmSincronizarTemplates(PDO $pdo): array
         return ['ok' => false, 'erro' => 'Preencha WA_WABA_ID e WA_ACCESS_TOKEN no config.php.'];
     }
 
-    $resultado = metaWaListarTemplates();
-    if (isset($resultado['erro'])) {
-        return ['ok' => false, 'erro' => $resultado['erro']];
+    $resultado = ['modelos' => []];
+    $wabasLidas = [];
+    $contaAntes = crmContaAtiva();
+    foreach (crmContasDoCanal('whatsapp') as $item) {
+        crmContaAtiva($item['indice']);
+        $daConta = crmConfig();
+        if ($daConta['wa_waba_id'] === '' || $daConta['wa_token'] === '' || isset($wabasLidas[$daConta['wa_waba_id']])) {
+            continue;
+        }
+        $wabasLidas[$daConta['wa_waba_id']] = true;
+        $lidos = metaWaListarTemplates();
+        if (isset($lidos['erro'])) {
+            crmContaAtiva($contaAntes);
+
+            return ['ok' => false, 'erro' => (count($wabasLidas) > 1 ? $item['nome'] . ': ' : '') . $lidos['erro']];
+        }
+        array_push($resultado['modelos'], ...$lidos['modelos']);
     }
+    crmContaAtiva($contaAntes);
 
     $agora = crmAgora();
     // O mapa de variáveis (o que vai em {{1}}, {{2}}...) é do CRM: a sincronização não mexe nele. Um modelo de
@@ -1468,8 +1555,6 @@ function crmProcessarPayload(PDO $pdo, array $payload): void
 
 function crmProcessarWhatsapp(PDO $pdo, array $payload): void
 {
-    $config = crmConfig();
-
     foreach ($payload['entry'] ?? [] as $entrada) {
         foreach ($entrada['changes'] ?? [] as $mudanca) {
             if (($mudanca['field'] ?? 'messages') !== 'messages' || !is_array($mudanca['value'] ?? null)) {
@@ -1477,15 +1562,16 @@ function crmProcessarWhatsapp(PDO $pdo, array $payload): void
             }
             $valor = $mudanca['value'];
             $numeroId = (string) ($valor['metadata']['phone_number_id'] ?? '');
-            // Só o número configurado (outro número da mesma conta é ignorado).
-            if ($numeroId === '' || ($config['wa_phone_number_id'] !== '' && $numeroId !== $config['wa_phone_number_id'])) {
+            // Só os números do config.php (outro número da mesma conta é ignorado).
+            $conta = crmContaRecebida('whatsapp', $numeroId);
+            if ($conta === null) {
                 continue;
             }
 
             $contatos = is_array($valor['contacts'] ?? null) ? $valor['contacts'] : [];
             foreach ($valor['messages'] ?? [] as $mensagem) {
                 if (is_array($mensagem)) {
-                    crmRegistrarEntradaWhatsapp($pdo, $mensagem, $contatos);
+                    crmRegistrarEntradaWhatsapp($pdo, $mensagem, $contatos, $conta);
                 }
             }
 
@@ -1498,7 +1584,7 @@ function crmProcessarWhatsapp(PDO $pdo, array $payload): void
     }
 }
 
-function crmRegistrarEntradaWhatsapp(PDO $pdo, array $mensagem, array $contatos): void
+function crmRegistrarEntradaWhatsapp(PDO $pdo, array $mensagem, array $contatos, string $conta = ''): void
 {
     $metaId = (string) ($mensagem['id'] ?? '');
     $de = crmSoDigitos((string) ($mensagem['from'] ?? ''));
@@ -1563,7 +1649,7 @@ function crmRegistrarEntradaWhatsapp(PDO $pdo, array $mensagem, array $contatos)
         $dados['corpo'] = 'Tipo: ' . mb_substr($tipo !== '' ? $tipo : 'desconhecido', 0, 40);
     }
 
-    $conversa = crmObterConversa($pdo, 'whatsapp', $de, $nomePerfil !== '' ? $nomePerfil : null);
+    $conversa = crmObterConversa($pdo, 'whatsapp', $de, $nomePerfil !== '' ? $nomePerfil : null, $conta);
     crmInserirMensagem($pdo, $conversa, $dados);
 
     // Descadastro, botão do lembrete e mensagem de fora do horário (lib/CrmAutomacao.php).
@@ -1600,12 +1686,10 @@ function crmAtualizarStatus(PDO $pdo, array $status): void
 
 function crmProcessarPagina(PDO $pdo, array $payload, string $canal): void
 {
-    $config = crmConfig();
-    $idEsperado = $canal === 'messenger' ? $config['page_id'] : $config['ig_id'];
-
     foreach ($payload['entry'] ?? [] as $entrada) {
         $idEntrada = (string) ($entrada['id'] ?? '');
-        if ($idEntrada === '' || ($idEsperado !== '' && $idEntrada !== $idEsperado)) {
+        $conta = crmContaRecebida($canal, $idEntrada); // só as Páginas e perfis do config.php
+        if ($conta === null) {
             continue;
         }
 
@@ -1668,8 +1752,8 @@ function crmProcessarPagina(PDO $pdo, array $payload, string $canal): void
                 $itens[] = ['tipo' => 'nao_suportada', 'corpo' => 'Tipo: desconhecido'] + $base;
             }
 
-            $nova = !crmConversaExiste($pdo, $canal, $pessoa);
-            $conversa = crmObterConversa($pdo, $canal, $pessoa);
+            $nova = !crmConversaExiste($pdo, $canal, $pessoa, $conta);
+            $conversa = crmObterConversa($pdo, $canal, $pessoa, null, $conta);
             foreach ($itens as $dados) {
                 if ($dados['meta_id'] !== $base['meta_id'] && crmMensagemJaExiste($pdo, $canal, $dados['meta_id'])) {
                     continue;
@@ -1816,6 +1900,7 @@ function crmEnviarReacao(PDO $pdo, array $conversa, int $mensagemId, string $emo
     }
 
     $metaId = (string) $mensagem['meta_id'];
+    crmUsarContaDaConversa($conversa);
     if ($metaId === '' || str_starts_with($metaId, 'simulado.')) {
         $resultado = metaSimularEnvio(); // mensagem de teste: a reação fica só no CRM
     } elseif ($conversa['canal'] === 'whatsapp') {
@@ -1844,10 +1929,10 @@ function crmEnviarReacao(PDO $pdo, array $conversa, int $mensagemId, string $emo
     return ['ok' => true, 'erro' => null, 'emoji' => $emoji !== '' ? $emoji : null];
 }
 
-function crmConversaExiste(PDO $pdo, string $canal, string $externo): bool
+function crmConversaExiste(PDO $pdo, string $canal, string $externo, string $conta = ''): bool
 {
-    $stmt = $pdo->prepare('SELECT 1 FROM crm_conversas WHERE canal = ? AND contato_externo = ?');
-    $stmt->execute([$canal, $externo]);
+    $stmt = $pdo->prepare('SELECT 1 FROM crm_conversas WHERE canal = ? AND conta = ? AND contato_externo = ?');
+    $stmt->execute([$canal, $conta, $externo]);
 
     return (bool) $stmt->fetchColumn();
 }
@@ -1855,6 +1940,7 @@ function crmConversaExiste(PDO $pdo, string $canal, string $externo): bool
 /** A Meta não manda o nome no Messenger/Instagram: busca no perfil (se falhar, fica sem nome). */
 function crmCompletarPerfilSocial(PDO $pdo, array $conversa): void
 {
+    crmUsarContaDaConversa($conversa);
     $perfil = metaPerfilSocial($conversa['contato_externo'], $conversa['canal']);
     if ($perfil['nome'] === null && $perfil['usuario'] === null) {
         return;

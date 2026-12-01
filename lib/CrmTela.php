@@ -114,17 +114,15 @@ function crmTelaLista(array $conversas, array $etiquetasPorConversa, ?int $selec
     foreach ($conversas as $conversa) {
         $id = (int) $conversa['id'];
         $aguardando = crmConversaAguardando($conversa);
-        $classes = 'crm-item' . ($id === $selecionada ? ' is-atual' : '') . (!empty($conversa['fora_do_filtro']) ? ' crm-item--fora' : '') . ((int) $conversa['nao_lidas'] > 0 ? ' crm-item--nao-lida' : '');
+        $classes = 'crm-item' . ($id === $selecionada ? ' is-atual' : '') . ((int) $conversa['nao_lidas'] > 0 ? ' crm-item--nao-lida' : '');
         $html .= '<li><a class="' . $classes . '" data-conversa="' . $id . '" href="' . e(crmUrl($filtros, ['c' => $id])) . '"' . ($id === $selecionada ? ' aria-current="true"' : '') . '>';
+        $nomeConta = crmNomeConta((string) $conversa['canal'], (string) ($conversa['conta'] ?? ''));
         $html .= '<span class="crm-item-topo">' . crmSeloCanal($conversa['canal'], false)
             . '<strong class="crm-item-nome">' . e(crmNomeConversa($conversa)) . '</strong>'
+            . ($nomeConta !== '' ? '<span class="crm-selo crm-selo--conta" title="Conta que recebeu a conversa">' . e($nomeConta) . '</span>' : '')
             . '<span class="crm-item-hora">' . e(crmFormatarDataHora($conversa['ultima_msg_em'], true)) . '</span></span>';
         $html .= '<span class="crm-item-previa">' . e($conversa['ultima_msg_previa'] !== '' ? $conversa['ultima_msg_previa'] : '---') . '</span>';
         $html .= '<span class="crm-item-selos">';
-        if (!empty($conversa['fora_do_filtro'])) {
-            $html .= '<span class="crm-selo crm-selo--fora" title="Esta conversa está aberta, mas não entra no filtro escolhido. Ela sai da lista quando você abrir outra ou voltar ao Início.">'
-                . '<i class="fa-solid fa-thumbtack" aria-hidden="true"></i> Aberta agora · fora deste filtro</span>';
-        }
         if ((int) $conversa['nao_lidas'] > 0) {
             $html .= '<span class="crm-nao-lidas" title="Não lidas">' . (int) $conversa['nao_lidas'] . '<span class="sr-only"> não lidas</span></span>';
         }

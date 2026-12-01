@@ -36,9 +36,18 @@ $abasCrm = [
     'encerradas' => 'Encerradas',
 ];
 $fonteFiltros = $_SERVER['REQUEST_METHOD'] === 'POST' ? $_POST : $_GET;
+// Filtro de canal: "whatsapp" ou, com duas contas no canal, "whatsapp:2" (só a conta 2).
+$valorCanal = (string) ($fonteFiltros['f_canal'] ?? $fonteFiltros['canal'] ?? '');
+$canalFiltro = explode(':', $valorCanal, 2)[0];
+$indiceFiltro = str_contains($valorCanal, ':') ? (int) explode(':', $valorCanal, 2)[1] : 0;
+if (!array_key_exists($canalFiltro, CRM_CANAIS)) {
+    $valorCanal = '';
+} elseif ($indiceFiltro > 0 && !in_array($indiceFiltro, array_column(crmContasDoCanal($canalFiltro), 'indice'), true)) {
+    $valorCanal = $canalFiltro;
+}
 $filtros = [
     'aba' => array_key_exists($fonteFiltros['f_aba'] ?? $fonteFiltros['aba'] ?? '', $abasCrm) ? ($fonteFiltros['f_aba'] ?? $fonteFiltros['aba']) : 'todas',
-    'canal' => array_key_exists($fonteFiltros['f_canal'] ?? $fonteFiltros['canal'] ?? '', CRM_CANAIS) ? ($fonteFiltros['f_canal'] ?? $fonteFiltros['canal']) : '',
+    'canal' => $valorCanal,
     'etiqueta' => (int) ($fonteFiltros['f_etiqueta'] ?? $fonteFiltros['etiqueta'] ?? 0),
     'busca' => mb_substr(trim((string) ($fonteFiltros['f_busca'] ?? $fonteFiltros['busca'] ?? '')), 0, 80),
 ];
@@ -197,9 +206,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             crmResponder(false, 'Escolha um modelo aprovado. O primeiro contato pelo WhatsApp só pode ser feito com modelo.', $voltarNova, $ajax);
         }
 
-        // Já existe conversa com este número (com ou sem o nono dígito)? Usa a mesma.
-        $existente = crmConversaPorTelefone($pdo, $digitos);
-        $conversa = $existente ?? crmObterConversa($pdo, 'whatsapp', $digitos, $nome !== '' ? $nome : null);
+        // Com dois números de WhatsApp, a equipe escolhe por qual escrever (sem escolha, vale o número 1).
+        $contaEscolhida = (string) ($_POST['conta'] ?? '');
+        $contaNova = '';
+        foreach (crmContasDoCanal('whatsapp') as $item) {
+            if ($item['conta'] === $contaEscolhida) {
+                $contaNova = $item['conta'];
+            }
+        }
+
+        // Já existe conversa com este número (com ou sem o nono dígito) nesta conta? Usa a mesma.
+        $existente = crmConversaPorTelefone($pdo, $digitos, $contaNova);
+        $conversa = $existente ?? crmObterConversa($pdo, 'whatsapp', $digitos, $nome !== '' ? $nome : null, $contaNova);
         $resultado = crmEnviarTemplate($pdo, $conversa, $template, (array) ($_POST['variaveis'] ?? []), $autor);
 
         if (!$resultado['ok'] && $existente === null) {
@@ -244,7 +262,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         case 'enviar_figurinha':
             // Reenvia uma figurinha que já está no CRM (recebida ou enviada antes).
-            $stmt = $pdo->prepare("SELECT * FROM crm_mensagens WHERE id = ? AND tipo = 'midia' AND midia_tipo = 'sticker'");
+            $stmt = $pdo->prepare("SELECT m.*, c.conta AS conversa_conta FROM crm_mensagens m JOIN crm_conversas c ON c.id = m.conversa_id WHERE m.id = ? AND m.tipo = 'midia' AND m.midia_tipo = 'sticker'");
             $stmt->execute([(int) ($_POST['figurinha_id'] ?? 0)]);
             $origem = $stmt->fetch(PDO::FETCH_ASSOC);
             $conteudo = $origem ? crmMidiaConteudo($origem) : null;
@@ -611,13 +629,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'field' => 'messages',
                     'value' => [
                         'messaging_product' => 'whatsapp',
-                        'metadata' => ['phone_number_id' => crmConfig()['wa_phone_number_id'] ?: 'simulado'],
+                        'metadata' => ['phone_number_id' => crmIdRecebimento('whatsapp', (string) $conversa['conta'])],
                         'contacts' => [['wa_id' => $conversa['contato_externo'], 'profile' => ['name' => $conversa['nome_contato']]]],
                         'messages' => [$msgSimulada],
                     ],
                 ]]]]]);
             } else {
-                $entradaId = $conversa['canal'] === 'messenger' ? (crmConfig()['page_id'] ?: '1000000000') : (crmConfig()['ig_id'] ?: '1000000001');
+                $entradaId = crmIdRecebimento((string) $conversa['canal'], (string) $conversa['conta']);
                 crmProcessarPayload($pdo, ['object' => $conversa['canal'] === 'messenger' ? 'page' : 'instagram', 'entry' => [['id' => $entradaId, 'time' => time() * 1000, 'messaging' => [[
                     'sender' => ['id' => $conversa['contato_externo']],
                     'recipient' => ['id' => $entradaId],
@@ -732,8 +750,17 @@ function crmCarregarLista(PDO $pdo, array $filtros, int $funcionarioId): array
     }
 
     if ($filtros['canal'] !== '') {
+        [$canalFiltro, $indiceFiltro] = array_pad(explode(':', $filtros['canal'], 2), 2, '');
         $where[] = 'c.canal = ?';
-        $parametros[] = $filtros['canal'];
+        $parametros[] = $canalFiltro;
+        if ($indiceFiltro !== '') {
+            foreach (crmContasDoCanal($canalFiltro) as $item) {
+                if ($item['indice'] === (int) $indiceFiltro) {
+                    $where[] = 'c.conta = ?';
+                    $parametros[] = $item['conta'];
+                }
+            }
+        }
     }
 
     if ($filtros['etiqueta'] > 0) {
@@ -951,11 +978,8 @@ if (!$parcial && ($_GET['abrir_primeira'] ?? '') === '1' && $conversaAtual === n
     exit;
 }
 
-// A conversa aberta saiu do filtro (ex.: trocou para "Encerradas"): continua aberta no centro e aparece
-// no topo da lista com o aviso "fora deste filtro", para não parecer que a lista e o centro não batem.
-if ($conversaAtual !== null && !in_array($conversaAtualId, array_map(fn ($c) => (int) $c['id'], $conversas), true)) {
-    array_unshift($conversas, $conversaAtual + ['fora_do_filtro' => true]);
-}
+// A conversa aberta que não entra no filtro escolhido (ex.: aba "Encerradas" com uma conversa aberta)
+// continua no centro, mas não aparece na lista: cada aba mostra só as conversas dela.
 
 $etiquetasPorConversa = crmEtiquetasDasConversas($pdo, array_map(fn ($c) => (int) $c['id'], $conversas));
 $reservasProximas = crmMapaReservasProximas($pdo, 7);
@@ -1157,7 +1181,7 @@ $configJs = [
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title><?= $contadores['naoLidas'] > 0 ? '(' . $contadores['naoLidas'] . ') ' : '' ?>CRM - Churrascaria Pampulha</title>
-    <link rel="stylesheet" href="style.css?v=20261201-17">
+    <link rel="stylesheet" href="style.css?v=20261201-18">
     <link rel="stylesheet" href="crm-relatorios.css?v=20261201-2">
     <?php include __DIR__ . '/pwa-head.php'; ?>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
@@ -1224,7 +1248,13 @@ $configJs = [
                             <select name="canal" aria-label="Canal" onchange="this.form.submit()">
                                 <option value="">Todos os canais</option>
                                 <?php foreach (CRM_CANAIS as $chaveCanal => $rotuloCanal): ?>
-                                    <option value="<?= e($chaveCanal) ?>"<?= $filtros['canal'] === $chaveCanal ? ' selected' : '' ?>><?= e($rotuloCanal) ?></option>
+                                    <?php $contasFiltro = crmContasDoCanal($chaveCanal); ?>
+                                    <option value="<?= e($chaveCanal) ?>"<?= $filtros['canal'] === $chaveCanal ? ' selected' : '' ?>><?= e($rotuloCanal) ?><?= count($contasFiltro) > 1 ? ' (todas as contas)' : '' ?></option>
+                                    <?php if (count($contasFiltro) > 1): ?>
+                                        <?php foreach ($contasFiltro as $contaFiltro): ?>
+                                            <option value="<?= e($chaveCanal . ':' . $contaFiltro['indice']) ?>"<?= $filtros['canal'] === $chaveCanal . ':' . $contaFiltro['indice'] ? ' selected' : '' ?>>&nbsp;&nbsp;· <?= e($contaFiltro['nome']) ?></option>
+                                        <?php endforeach; ?>
+                                    <?php endif; ?>
                                 <?php endforeach; ?>
                             </select>
                             <?php if ($todasEtiquetas !== []): ?>
@@ -1286,6 +1316,10 @@ $configJs = [
                                     </div>
                                     <label class="crm-campo"><span>Telefone (com DDD)</span><input type="tel" name="telefone" id="crm-nova-telefone" required placeholder="(31) 9XXXX-XXXX" autocomplete="off" value="<?= e((string) ($novaDados['telefone'] ?? '')) ?>"></label>
                                     <label class="crm-campo"><span>Nome (opcional)</span><input type="text" name="nome" id="crm-nova-nome" maxlength="200" value="<?= e((string) ($novaDados['nome'] ?? '')) ?>"></label>
+                                    <?php $opcoesContaNova = crmOpcoesContas('whatsapp'); ?>
+                                    <?php if ($opcoesContaNova !== ''): ?>
+                                        <label class="crm-campo"><span>Enviar pelo número</span><select name="conta"><?= $opcoesContaNova ?></select></label>
+                                    <?php endif; ?>
                                     <?= crmCamposTemplate($templatesAprovados, 'nova') ?>
                                     <button type="submit" class="btn btn-primary btn-sm"><i class="fa-solid fa-paper-plane"></i>Enviar modelo</button>
                                 </form>
@@ -1390,6 +1424,8 @@ $configJs = [
                                 <h3><?= e(crmNomeConversa($conversaAtual)) ?></h3>
                                 <p>
                                     <?= crmSeloCanal($conversaAtual['canal']) ?>
+                                    <?php $nomeContaAtual = crmNomeConta((string) $conversaAtual['canal'], (string) $conversaAtual['conta']); ?>
+                                    <?php if ($nomeContaAtual !== ''): ?><span class="crm-selo crm-selo--conta" title="Conta que recebeu e que responde esta conversa"><?= e($nomeContaAtual) ?></span><?php endif; ?>
                                     <?php if ($conversaAtual['telefone']): ?> · <?= e($conversaAtual['telefone']) ?><?php endif; ?>
                                     <?php if ($conversaAtual['usuario_social']): ?> · @<?= e($conversaAtual['usuario_social']) ?><?php endif; ?>
                                     <?php if ($conversaAtual['responsavel_nome']): ?> · <i class="fa-solid fa-headset"></i> <?= e($conversaAtual['responsavel_nome']) ?><?php endif; ?>
