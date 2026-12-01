@@ -9,7 +9,7 @@
 require_once __DIR__ . '/lib/Logger.php';
 Logger::init();
 require_once __DIR__ . '/lib/Historico.php'; // o "Confirmar" do lembrete grava no histórico de alterações
-require __DIR__ . '/../config.php';
+require __DIR__ . '/conexao.php';
 require_once __DIR__ . '/lib/Crm.php';
 
 header('Content-Type: text/plain; charset=utf-8');

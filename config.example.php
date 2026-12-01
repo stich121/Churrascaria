@@ -10,6 +10,10 @@ $DB_NAME = 'u654041352_Reserva';
 $DB_USER = 'TROQUE_PELO_SEU_USUARIO';
 $DB_PASS = 'TROQUE_PELA_SUA_SENHA';
 
+// ── Endereços do site e do app do CRM (são dois sistemas separados, no mesmo banco) ──
+$SITE_URL = '';            // ex.: 'https://seudominio.com.br' — o app do CRM usa para os links "Reservas" e "Clientes"
+$CRM_APP_URL = '';         // ex.: 'https://crm.seudominio.com.br' — o site usa no item "CRM" do menu (vazio = pasta crm/)
+
 // ── CRM (WhatsApp, Messenger e Instagram pela API oficial da Meta) ─────────────
 // Deixe vazio enquanto não conectar: o CRM fica em "modo de teste" (nada sai para a Meta).
 // Onde achar cada valor: README, seção "CRM". Nunca suba este arquivo para o GitHub.

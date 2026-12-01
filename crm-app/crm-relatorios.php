@@ -6,7 +6,7 @@
 // A casa escolhida no topo vale para as vendas e as reservas; as conversas são das duas casas.
 
 require __DIR__ . '/auth.php';
-require __DIR__ . '/../config.php';
+require __DIR__ . '/conexao.php';
 require_once __DIR__ . '/lib/Crm.php';
 require_once __DIR__ . '/lib/CrmTela.php';
 exigirDesenvolvedor();
@@ -153,13 +153,13 @@ $maiorEsperaHora = max(1, ...array_map(fn ($x) => (float) ($x ?? 0), $relatorio[
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CRM: relatórios - Churrascaria Pampulha</title>
-    <link rel="stylesheet" href="style.css?v=20261201-18">
+    <link rel="stylesheet" href="style.css?v=<?= e(CRM_APP_VERSAO) ?>">
     <link rel="stylesheet" href="crm-relatorios.css?v=20261201-3">
     <?php include __DIR__ . '/pwa-head.php'; ?>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
 <body class="pagina-crm-relatorios">
-    <?php include __DIR__ . '/menu-funcionario.php'; ?>
+    <?php include __DIR__ . '/menu-crm.php'; ?>
 
     <section class="painel-reservas<?= temaCasaraoAtivo() ? ' painel-reservas--casarao' : '' ?>">
         <div class="container crm-config crm-relatorios">

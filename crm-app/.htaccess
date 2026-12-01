@@ -1,0 +1,14 @@
+# App do CRM (Hostinger/LiteSpeed ou Apache)
+DirectoryIndex index.php
+Options -Indexes
+
+# Pastas internas: nunca servidas pelo navegador (o PHP lê direto do disco).
+RedirectMatch 404 ^/(.*/)?(lib|logs|ferramentas)(/.*)?$
+RedirectMatch 404 ^/(.*/)?(versao|pasta-privada|conexao|auth|menu-crm|pwa-head)\.php$
+
+# O service worker não pode ficar em cache longo, senão a versão nova do app demora a chegar.
+<IfModule mod_headers.c>
+    <Files "service-worker.js">
+        Header set Cache-Control "no-cache"
+    </Files>
+</IfModule>

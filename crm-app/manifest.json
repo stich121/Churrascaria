@@ -1,0 +1,26 @@
+{
+  "name": "CRM Churrascaria",
+  "short_name": "CRM",
+  "description": "Conversas do WhatsApp, Messenger e Instagram da Churrascaria Pampulha e do Casarão Itaú — uso interno da equipe.",
+  "lang": "pt-BR",
+  "dir": "ltr",
+  "id": "crm-app",
+  "start_url": "crm.php",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#1a1a1a",
+  "theme_color": "#c41e3a",
+  "categories": ["business", "productivity"],
+  "shortcuts": [
+    { "name": "Aguardando resposta", "url": "crm.php?aba=aguardando", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Funil de eventos", "url": "crm-funil.php", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Relatórios", "url": "crm-relatorios.php", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] }
+  ],
+  "icons": [
+    { "src": "icons/icon-192.png", "type": "image/png", "sizes": "192x192", "purpose": "any" },
+    { "src": "icons/icon-512.png", "type": "image/png", "sizes": "512x512", "purpose": "any" },
+    { "src": "icons/icon-192-maskable.png", "type": "image/png", "sizes": "192x192", "purpose": "maskable" },
+    { "src": "icons/icon-512-maskable.png", "type": "image/png", "sizes": "512x512", "purpose": "maskable" }
+  ]
+}

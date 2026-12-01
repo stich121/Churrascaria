@@ -65,7 +65,9 @@ function crmMidiaRegras(string $canal): array
 
 function crmMidiaPasta(string $sub = ''): string
 {
-    return dirname(__DIR__, 2) . '/crm-midia' . ($sub !== '' ? '/' . $sub : '');
+    require_once dirname(__DIR__) . '/pasta-privada.php';
+
+    return CRM_PASTA_PRIVADA . '/crm-midia' . ($sub !== '' ? '/' . $sub : '');
 }
 
 function crmMidiaArquivoCache(int $mensagemId): string

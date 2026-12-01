@@ -7,7 +7,7 @@
 // Acesso: Gerente ou superior (mesmo nível da exclusão de clientes). Regras em lib/CrmClientes.php.
 
 require __DIR__ . '/auth.php';
-require __DIR__ . '/../config.php';
+require __DIR__ . '/conexao.php';
 require_once __DIR__ . '/lib/Crm.php';
 exigirNivel(NIVEL_GERENTE);
 
@@ -73,12 +73,12 @@ $nomesTelefone = crmClientesNomeTelefone($pdo);
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Limpar clientes duplicados - Churrascaria Pampulha</title>
-    <link rel="stylesheet" href="style.css?v=20261201-18">
+    <link rel="stylesheet" href="style.css?v=<?= e(CRM_APP_VERSAO) ?>">
     <?php include __DIR__ . '/pwa-head.php'; ?>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
 <body>
-    <?php include __DIR__ . '/menu-funcionario.php'; ?>
+    <?php include __DIR__ . '/menu-crm.php'; ?>
 
     <section class="painel-reservas<?= temaCasaraoAtivo() ? ' painel-reservas--casarao' : '' ?>">
         <div class="container crm-config">

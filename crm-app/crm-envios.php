@@ -7,7 +7,7 @@
 // Regras e banco em lib/CrmEnvios.php.
 
 require __DIR__ . '/auth.php';
-require __DIR__ . '/../config.php';
+require __DIR__ . '/conexao.php';
 require_once __DIR__ . '/lib/Crm.php';
 require_once __DIR__ . '/lib/CrmTela.php';
 exigirDesenvolvedor();
@@ -365,12 +365,12 @@ function crmDinheiroEnvio(float $valor): string
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CRM: envios - Churrascaria Pampulha</title>
-    <link rel="stylesheet" href="style.css?v=20261201-18">
+    <link rel="stylesheet" href="style.css?v=<?= e(CRM_APP_VERSAO) ?>">
     <?php include __DIR__ . '/pwa-head.php'; ?>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
 <body class="pagina-crm-envios">
-    <?php include __DIR__ . '/menu-funcionario.php'; ?>
+    <?php include __DIR__ . '/menu-crm.php'; ?>
 
     <section class="painel-reservas<?= temaCasaraoAtivo() ? ' painel-reservas--casarao' : '' ?>">
         <div class="container crm-config crm-envios">

@@ -237,6 +237,101 @@ Desenvolvido com ❤️ para a Churrascaria Pampulha
     registro, 1280px e 390px sem vazar a tela; atendente recebe 403 e não vê o item no menu.
 
 
+## 📲 App do CRM separado do site (01/12/2026)
+
+O CRM saiu do site e virou um **app à parte**, na pasta **`crm-app/`**. Ele usa o **mesmo banco** e o **mesmo
+`config.php`** do site, mas é publicado em outro endereço (sugestão: `crm.SEU-DOMINIO`). Tem login, sessão, menu,
+ícone, service worker e versão próprios, e pode ser **instalado** no computador e no celular como um aplicativo.
+
+> As seções de CRM mais abaixo foram escritas antes da separação. Onde elas citam `crm.php`, `crm-envios.php`,
+> `lib/Crm*.php`, `lib/MetaApi.php`, `webhook-meta.php`, `crm-cron.php`, `clientes-duplicados.php` ou `ferramentas/`,
+> leia `crm-app/...`. O funcionamento das telas não mudou.
+
+### Por que um app instalável (PWA) e não um programa .exe/.apk
+- O CRM é feito em PHP no servidor: qualquer "app" precisaria abrir essas mesmas telas. Um PWA faz isso sem
+  loja e sem instalador, e **atualiza sozinho** a cada publicação.
+- Os avisos com o app fechado (Web Push) já funcionam em PWA. Num .exe (Electron) eles não funcionam do mesmo jeito.
+- Instala no Windows/Mac (Chrome ou Edge), no Android (Chrome) e no iPhone (Safari → Adicionar à Tela de Início).
+- Se um dia precisar de `.apk` para a Play Store, dá para empacotar este mesmo PWA (TWA/PWABuilder) sem reescrever nada.
+
+### O que fica onde
+| | Site (`public_html`) | App do CRM (`crm-app/`) |
+|---|---|---|
+| Telas | Dashboard, Reservas, Clientes, Mesas, Funcionários, Logs... | Conversas, Funil, Envios, Relatórios, Ajustes do CRM, Limpar duplicados |
+| Login | `area-reservas.php` | `index.php` (mesmos usuários e senhas, **sessão separada**: cookie `crm_app_sessao`) |
+| Quem entra | todos os funcionários | por enquanto só o desenvolvedor (`crmPodeUsar()` em `crm-app/auth.php`); quem não tem acesso vê um aviso no login |
+| Menu | `menu-funcionario.php` (o item "CRM" abre o app em outra janela, com o número de conversas esperando) | `menu-crm.php` (logo, casa escolhida, "Reservas" abre o site, instalar app, usuário, versão, sair) |
+| PWA | `manifest.json` "Reservas Pampulha", `service-worker.js` (sem a parte de avisos do CRM) | `manifest.json` "CRM Churrascaria" (ícone com balão verde e atalhos), `service-worker.js` com os avisos |
+| Estilos | `style.css` (sem o CRM; ficaram só `.link-crm` e `.menu-contador`) | `style.css` próprio (base do site + todo o visual do CRM) e `crm-relatorios.css` |
+| Logs | `logs/` | `crm-app/logs/` |
+| Webhook da Meta e cron | — | `crm-app/webhook-meta.php` e `crm-app/crm-cron.php` |
+
+- **Atalhos antigos:** o `crm.php` que ficou no site só redireciona para a mesma tela no app (mantém `?c=`, `?abrir_cliente=`...).
+- **Ícone do WhatsApp** em Clientes, Reservas e Dashboard: abre a conversa no app, em outra janela. Se a pessoa não
+  estiver logada no app, depois do login ela volta direto para a conversa pedida (`index.php?voltar=`, que só aceita telas do próprio app).
+- **Arquivos copiados do site para o app** (se a regra mudar no site, traga a mudança para o app): `auth.php` (adaptado: nome da
+  sessão, `crmPodeUsar()`, `crmDestinoSeguro()`, login e saída do app), `atividade.php`, `log-cliente.php`,
+  `logger.js`, `sessao.js`, `lib/Logger.php`, `lib/Historico.php`, `offline.html`, logos e ícones.
+
+### Como o app acha o banco (`crm-app/pasta-privada.php` e `crm-app/conexao.php`)
+O app carrega o **mesmo `config.php`** do site, procurando nesta ordem:
+1. a variável de ambiente `CRM_CONFIG` (caminho completo), se existir;
+2. **duas pastas acima** do app: com o app em `public_html/crm/`, é o `config.php` ao lado da `public_html`, que o site já usa;
+3. **uma pasta acima**: com o app numa pasta própria (ex.: `domains/crm.SEU-DOMINIO/public_html/`), é o `config.php` ao lado dela.
+
+A pasta onde o `config.php` estiver é a "pasta privada": as cópias das mídias continuam em `crm-midia/` ali, fora da
+parte pública e no mesmo lugar de antes, então as fotos e os áudios já guardados continuam aparecendo.
+
+No `config.php` entram duas linhas novas, que já estão no `config.example.php`:
+- `$SITE_URL`: endereço do site (ex.: `https://seudominio.com.br`). O app usa nos links "Reservas", "Abrir em Clientes",
+  "Ver no painel" e "Trocar senha". Vazio = esses links não aparecem.
+- `$CRM_APP_URL`: endereço do app (ex.: `https://crm.seudominio.com.br`). O site usa no item "CRM" do menu e no ícone
+  do WhatsApp. Vazio = `crm/` (app publicado em `public_html/crm`).
+
+### Versão do app (`crm-app/versao.php`)
+- `CRM_APP_VERSAO` (hoje **1.0.0**) aparece no login e no menu do usuário e entra no endereço do `style.css` e do
+  `service-worker.js`. **Suba a versão a cada publicação do app**: é ela que faz os aparelhos com o app instalado
+  baixarem os arquivos novos.
+- O `.htaccess` do app abre o `index.php` na raiz, esconde `lib/`, `logs/`, `ferramentas/` e os arquivos internos
+  (`auth.php`, `conexao.php`...) e pede que o `service-worker.js` não fique em cache.
+
+### Como publicar na Hostinger
+1. No hPanel, vá em **Domínios → Subdomínios** e crie o `crm` (fica `crm.SEU-DOMINIO`). Anote a pasta que a Hostinger criar.
+2. Pelo Gerenciador de Arquivos, envie **o conteúdo** da pasta `crm-app/` para essa pasta, incluindo o `.htaccess`, `lib/`,
+   `icons/` e `logs/`. A pasta `ferramentas/` não precisa subir.
+3. Confira se o `config.php` está onde o app procura (veja acima). Se a pasta do subdomínio for `public_html/crm`, não
+   precisa mexer. Se for uma pasta própria, copie o `config.php` para o lado dela ou use a variável `CRM_CONFIG`.
+4. No `config.php`, preencha `$SITE_URL` e `$CRM_APP_URL`.
+5. No site, suba `auth.php`, `menu-funcionario.php`, `crm.php` (o redirecionador), `service-worker.js`, `style.css` e
+   `config.example.php`, e também as páginas que mudaram só pela versão nova do CSS: `area-reservas.php`, `clientes.php`,
+   `dashboard.php`, `funcionarios.php`, `historico.php`, `logs.php`, `mesas.php`, `painel-reservas.php`,
+   `tipos-reserva.php` e `trocar-senha.php`.
+6. **Apague do site** os arquivos do CRM que agora moram no app: `crm-*.php`, `crm*.js`, `crm-relatorios.css`,
+   `clientes-duplicados.php`, `webhook-meta.php`, `lib/Crm*.php` e `lib/MetaApi.php`. O `crm.php` do site fica, porque é o redirecionador.
+7. Quando ligar a Meta: o endereço do webhook passa a ser `https://crm.SEU-DOMINIO/webhook-meta.php` e o Cron Job passa
+   a chamar o `crm-cron.php` na pasta nova. O caminho exato aparece em Ajustes do CRM → Automações.
+8. Os avisos (sino) precisam ser ligados de novo no app, porque o endereço mudou.
+
+### Como instalar o app
+- **Computador (Chrome ou Edge):** abra `crm.SEU-DOMINIO`, entre e clique em **Instalar app** no menu (ou no ícone de
+  instalar na barra de endereço). O app ganha ícone na área de trabalho e no menu Iniciar e abre em janela própria.
+- **Android (Chrome):** "Instalar app" no menu do CRM ou ⋮ → **Instalar app**.
+- **iPhone (Safari):** Compartilhar → **Adicionar à Tela de Início**. O botão "Instalar app" mostra esse passo a passo.
+
+### Testes (01/12/2026)
+Montei no computador a mesma estrutura da Hostinger (`config.php` fora, site na `public_html` e app em `public_html/crm`), com
+um banco MariaDB temporário e o servidor do PHP:
+- Login no app: o atendente sem acesso recebeu o aviso e não entrou; o desenvolvedor entrou. Abrir `crm.php?abrir_cliente=5`
+  sem login levou ao login e, depois dele, de volta à mesma tela. Um `voltar` apontando para outro site foi ignorado.
+- Conversas, Funil, Envios, Relatórios, Ajustes do CRM e Limpar duplicados abriram sem erro de PHP.
+- Uma mensagem simulada com foto chegou, a foto foi guardada em `crm-midia/` ao lado do `config.php` e apareceu na conversa.
+  A resposta foi enviada (simulada) e não houve erro no console.
+- O service worker do app registrou com escopo `/crm/` e o manifesto carregado é o do app. Na tela de celular (390px) não houve rolagem para o lado.
+- O cron pela linha de comando rodou ("Nada a fazer agora") e o webhook respondeu (403 sem token, como esperado).
+- No site, o item "CRM" do menu aponta para o app e o `crm.php` antigo redireciona para o app.
+- **Não testado:** a instalação de verdade (o navegador automatizado não mostra o "Instalar"), o `.htaccess` (o
+  servidor do PHP ignora esse arquivo) e a Hostinger.
+
 ## 💬 CRM: WhatsApp, Messenger e Instagram (API oficial da Meta)
 
 Feito em 30/11/2026, a partir do CRM do Projeto-X (que é Node/TypeScript/PostgreSQL). Aqui foi **reescrito em PHP/MySQL**,

@@ -12,7 +12,7 @@
  * Ao mudar arquivos estáticos importantes, suba a versão abaixo para forçar
  * a renovação do cache nos celulares já instalados.
  */
-const VERSION = 'reservas-pampulha-v3';
+const VERSION = 'reservas-pampulha-v4';
 const STATIC_CACHE = `${VERSION}-estatico`;
 const OFFLINE_URL = 'offline.html';
 
@@ -80,50 +80,4 @@ self.addEventListener('fetch', (event) => {
       })
     );
   }
-});
-
-// ── Avisos do CRM com o app/aba fechado (Web Push; quem manda é o lib/CrmPush.php) ──
-// O conteúdo chega cifrado e o navegador decifra antes de entregar aqui: { titulo, corpo, url, tag, tipo }.
-self.addEventListener('push', (event) => {
-  let dados = {};
-  try {
-    dados = event.data ? event.data.json() : {};
-  } catch (e) {
-    dados = {};
-  }
-
-  event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((janelas) => {
-      // CRM aberto e em foco: a própria tela já avisa a mensagem nova (som e aviso na tela).
-      const crmEmFoco = janelas.some((j) => j.focused && new URL(j.url).pathname.endsWith('/crm.php'));
-      if (crmEmFoco && dados.tipo === 'mensagem') return undefined;
-
-      return self.registration.showNotification(dados.titulo || 'Nova mensagem no CRM', {
-        body: dados.corpo || '',
-        tag: dados.tag || 'crm',
-        renotify: true,
-        icon: 'icons/icon-192.png',
-        badge: 'icons/icon-192.png',
-        lang: 'pt-BR',
-        data: { url: dados.url || 'crm.php' },
-      });
-    })
-  );
-});
-
-// Tocar no aviso abre a conversa (reaproveita uma janela do sistema já aberta).
-self.addEventListener('notificationclick', (event) => {
-  event.notification.close();
-  const destino = new URL((event.notification.data && event.notification.data.url) || 'crm.php', self.registration.scope);
-  if (destino.origin !== self.location.origin) return;
-
-  event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((janelas) => {
-      const aberta = janelas.find((j) => new URL(j.url).origin === destino.origin && 'navigate' in j);
-      if (aberta) {
-        return aberta.navigate(destino.href).then((j) => (j || aberta).focus()).catch(() => self.clients.openWindow(destino.href));
-      }
-      return self.clients.openWindow(destino.href);
-    })
-  );
 });

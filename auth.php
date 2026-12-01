@@ -607,9 +607,24 @@ function linkCrmContato(string $tipo, $id, ?string $telefone): string
         return '';
     }
 
-    $url = 'crm.php?' . http_build_query([$tipo === 'reserva' ? 'abrir_reserva' : 'abrir_cliente' => (int) $id]);
+    $url = urlAppCrm('crm.php?' . http_build_query([$tipo === 'reserva' ? 'abrir_reserva' : 'abrir_cliente' => (int) $id]));
 
-    return '<a href="' . e($url) . '" class="link-crm" title="Conversar pelo CRM (WhatsApp)" aria-label="Conversar pelo CRM (WhatsApp)"><i class="fa-brands fa-whatsapp" aria-hidden="true"></i></a>';
+    return '<a href="' . e($url) . '" target="_blank" rel="noopener" class="link-crm" title="Conversar pelo CRM (WhatsApp)" aria-label="Conversar pelo CRM (WhatsApp)"><i class="fa-brands fa-whatsapp" aria-hidden="true"></i></a>';
+}
+
+/**
+ * Endereço de uma tela do app do CRM, que agora é separado do site (pasta crm-app/, publicada em outro
+ * endereço). Usa $CRM_APP_URL do config.php (ex.: 'https://crm.seudominio.com.br'); vazio = 'crm/', para o
+ * caso de o app ser publicado na pasta public_html/crm.
+ */
+function urlAppCrm(string $caminho = 'crm.php'): string
+{
+    $base = trim((string) ($GLOBALS['CRM_APP_URL'] ?? ''));
+    if ($base === '' || !preg_match('#^https?://#i', $base)) {
+        $base = 'crm';
+    }
+
+    return rtrim($base, '/') . '/' . ltrim($caminho, '/');
 }
 
 function exigirDesenvolvedor(): void

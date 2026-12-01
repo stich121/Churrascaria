@@ -38,7 +38,8 @@ if (ehDesenvolvedorAutorizado()) {
     } catch (Throwable $e) {
         $aguardandoCrmMenu = 0; // CRM ainda sem as tabelas novas: aparece sem número
     }
-    $itensMenu[] = ['crm.php', 'CRM', 'fa-comments', $aguardandoCrmMenu];
+    // O CRM agora é um app separado (crm-app/, em outro endereço): o item abre o app em outra janela.
+    $itensMenu[] = [urlAppCrm('crm.php'), 'CRM', 'fa-comments', $aguardandoCrmMenu, true];
 }
 
 $itensConfiguracoesMenu = array_values(array_filter([
@@ -55,10 +56,8 @@ $itensUsuarioMenu = [
     ['trocar-senha.php', 'Trocar senha', 'fa-key'],
 ];
 
-// As telas do CRM (Envios, Relatórios, Ajustes do CRM) contam como "CRM" no menu de cima.
-// Os Ajustes do CRM ficam só na barra do próprio CRM, para não se confundir com o "Configurações" geral.
 $itemAtualMenu = function (string $arquivo) use ($paginaAtualMenu): bool {
-    return $paginaAtualMenu === $arquivo || ($arquivo === 'crm.php' && str_starts_with($paginaAtualMenu, 'crm-'));
+    return $paginaAtualMenu === $arquivo;
 };
 
 $grupoAtualMenu = function (array $itens) use ($paginaAtualMenu): bool {
@@ -101,7 +100,7 @@ $rotulosCurtosMenu = [
                 <ul class="funcionario-nav-links">
                     <?php foreach ($itensMenu as $itemMenu): ?>
                         <?php [$arquivoMenu, $rotuloItemMenu, $iconeMenu] = $itemMenu; $contadorMenu = (int) ($itemMenu[3] ?? 0); ?>
-                        <li><a href="<?= e($arquivoMenu) ?>"<?= $itemAtualMenu($arquivoMenu) ? ' class="is-atual" aria-current="page"' : '' ?>><i class="fa-solid <?= e($iconeMenu) ?> menu-icone"></i><?= e($rotuloItemMenu) ?><?php if ($contadorMenu > 0): ?> <span class="menu-contador" title="Conversas esperando resposta"><?= $contadorMenu ?></span><?php endif; ?></a></li>
+                        <li><a href="<?= e($arquivoMenu) ?>"<?= !empty($itemMenu[4]) ? ' target="_blank" rel="noopener" title="Abre o app do CRM"' : '' ?><?= $itemAtualMenu($arquivoMenu) ? ' class="is-atual" aria-current="page"' : '' ?>><i class="fa-solid <?= e($iconeMenu) ?> menu-icone"></i><?= e($rotuloItemMenu) ?><?php if ($contadorMenu > 0): ?> <span class="menu-contador" title="Conversas esperando resposta"><?= $contadorMenu ?></span><?php endif; ?></a></li>
                     <?php endforeach; ?>
                     <li class="menu-item-nova-reserva"><a href="<?= e($urlNovaReservaMenu) ?>" class="btn-nova-reserva-menu"><i class="fa-solid fa-plus"></i> Nova reserva</a></li>
                     <?php foreach ([
