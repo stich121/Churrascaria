@@ -54,6 +54,14 @@ if ($filtros['busca'] !== '') {
     $termo = '%' . addcslashes($filtros['busca'], '%_\\') . '%';
     array_push($parametros, $termo, $termo, $termo);
 }
+// Casa escolhida no menu: alterações dessa churrascaria e as que não são de nenhuma casa
+// (funcionários, tipos de reserva...). O histórico de um registro só (?registro=) mostra tudo.
+$casaHistorico = nomeChurrascariaSelecionada();
+$filtrarCasaHistorico = $casaHistorico !== null && $filtros['registro'] === 0;
+if ($filtrarCasaHistorico) {
+    $condicoes[] = "(churrascaria = ? OR churrascaria IS NULL OR churrascaria = '')";
+    $parametros[] = $casaHistorico;
+}
 
 $where = $condicoes ? ' WHERE ' . implode(' AND ', $condicoes) : '';
 
@@ -117,7 +125,7 @@ $iconesEntidade = [
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Histórico de alterações - Churrascaria Pampulha</title>
-    <link rel="stylesheet" href="style.css?v=20261201-13">
+    <link rel="stylesheet" href="style.css?v=20261201-14">
     <?php include __DIR__ . '/pwa-head.php'; ?>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
@@ -188,6 +196,9 @@ $iconesEntidade = [
             <p class="historico-resumo">
                 <?= e((string) $totalRegistros) ?> alteraç<?= $totalRegistros === 1 ? 'ão' : 'ões' ?>
                 <?= $filtrosAtivos ? 'encontrada' . ($totalRegistros === 1 ? '' : 's') . ' com estes filtros' : 'registrada' . ($totalRegistros === 1 ? '' : 's') ?>
+                <?php if ($filtrarCasaHistorico): ?>
+                    · <?= e($casaHistorico) ?> e alterações sem casa (troque a casa no topo)
+                <?php endif; ?>
                 <?php if ($filtros['registro'] > 0 && $filtros['entidade'] !== ''): ?>
                     · só <?= e(mb_strtolower(HISTORICO_ENTIDADES[$filtros['entidade']])) ?> nº <?= e((string) $filtros['registro']) ?>
                     (<a href="<?= e(urlHistorico($filtros, ['registro' => 0, 'pagina' => 0])) ?>">ver todas</a>)

@@ -950,7 +950,8 @@ Como foi checado:
 - Alguns clientes têm telefone antigo com 8 dígitos, como (31) 9760-2511. A Meta costuma aceitar o número sem o 9, mas, se algum envio falhar, o motivo aparece em Envios > Histórico.
 - Há cliente cadastrado com o telefone no lugar do nome, como "31 994504084".
 
-### Sugestões para o CRM (ainda não feitas)
+### Sugestões para o CRM
+As seis primeiras foram feitas em 01/12/2026: veja a seção "CRM 01/12/2026: casa escolhida, abas, reservas a confirmar e sugestões" logo abaixo.
 - **Respeitar a casa escolhida no topo** (Pampulha / Casarão / Todos). O painel do CRM soma as duas casas (11 reservas hoje) enquanto o Dashboard com "Pampulha" mostra 8. Envios também começa em "As duas casas". O mesmo vale para Mesas e Histórico.
 - **Trocar de aba (Aguardando, Abertas...) sem fechar a conversa aberta** e sem perder o texto da busca.
 - **Painel inicial do CRM:** usar o espaço vazio para listar as reservas de hoje e de amanhã sem confirmação, com o botão "Conversar".
@@ -961,3 +962,49 @@ Como foi checado:
 
 ### Arquivos alterados
 `sessao.js`, `logger.js`, `auth.php` (versão dos dois scripts), `menu-funcionario.php`, `funcionarios.php`, `crm.js`, `crm.php` (versão do `crm.js`), `crm-envios.php`, `crm-configuracoes.php`, `style.css` e, só pela versão do CSS: `area-reservas.php`, `clientes.php`, `dashboard.php`, `painel-reservas.php`, `historico.php`, `logs.php`, `mesas.php`, `tipos-reserva.php` e `trocar-senha.php`. Não há mudança no banco.
+
+## 🏠 CRM 01/12/2026: casa escolhida, abas, reservas a confirmar e sugestões
+Melhorias pedidas depois da revisão em produção.
+
+### A casa escolhida no topo agora vale também aqui
+A escolha Pampulha / Casarão Itaú / Todos do menu (função `nomeChurrascariaSelecionada()`, guardada na sessão) passou a filtrar:
+- **Painel do dia do CRM** (`crm.php`, `crmPainelDia($pdo, $casa)`): reservas de hoje e de amanhã, lembretes enviados (pela reserva do envio), aniversariantes do dia e da semana e parabéns enviados (pelo cadastro do cliente). Uma linha embaixo do título diz qual casa está valendo. A **lista de conversas não é filtrada**, porque o número do WhatsApp atende as duas casas; a ficha do cliente também mostra as reservas das duas casas, cada uma com o nome da casa. A fila de envios é uma só.
+- Os cartões do painel levam a casa junto: "reservas hoje" abre Reservas na casa escolhida (com "Todos", `casas=ambas`), "Enviar lembretes" e "Enviar parabéns" abrem Envios já com a casa.
+- **Envios** (`crm-envios.php`): sem `?casa=` no endereço, ou ao trocar a casa pelo menu (`?churrascaria=`), começa na casa do topo. `?casa=` vazio continua sendo "As duas casas", e as setas de dia dos Lembretes passaram a levar `casa=` mesmo vazio, para não voltar para a casa do topo.
+- **Mesas** (`mesas.php`): só as mesas da casa escolhida (mesa antiga sem casa conta como da casa padrão). Com "Todos", as duas. O subtítulo mostra a casa.
+- **Histórico** (`historico.php`): alterações da casa escolhida e as que não são de nenhuma casa (funcionários, tipos de reserva). O histórico de um registro só (`?registro=`) mostra tudo. O resumo acima da lista diz o filtro.
+- Os números do CRM agora batem com o Dashboard: os dois contam reservas com status "Reservado" da mesma casa.
+
+### Trocar de aba sem fechar a conversa
+As abas (Todas, Aguardando, Não lidas, Abertas, Minhas, Encerradas), os filtros de canal e etiqueta e a busca agora mantêm a conversa aberta (`c=` vai junto no link e num campo escondido do formulário). A conversa continua aberta mesmo que não apareça na lista da aba escolhida.
+
+### Reservas sem confirmação no painel do dia
+Embaixo dos cartões aparece a lista **"Reservas sem confirmação"**: reservas "Reservado" e não confirmadas de hoje, amanhã e depois de amanhã (no máximo 40), da casa escolhida, separadas por dia. As de hoje somem uma hora depois do horário. Cada linha mostra hora, nome, pessoas, tipo, a casa (com "Todos") e o selo "lembrete enviado" quando o CRM já mandou lembrete. O botão:
+- **Abrir conversa**, quando já existe conversa de WhatsApp com aquele telefone;
+- **Conversar**, quando não existe: usa o `crm.php?abrir_reserva=<id>` que já existia e abre a "Nova conversa" preenchida (pelas regras da Meta, o primeiro contato é por modelo aprovado);
+- "sem telefone válido", quando o telefone da reserva não serve para o WhatsApp.
+Funções: `crmReservasAConfirmar()` em `crm.php`.
+
+### Respostas rápidas e etiquetas sugeridas
+- As sugestões ficaram em `lib/Crm.php` (`CRM_RESPOSTAS_SUGERIDAS` e `CRM_ETIQUETAS_SUGERIDAS`) e a função `crmAdicionarSugestoes()` grava sem trocar as que já existem.
+- **Banco versão 4:** no primeiro acesso depois de subir os arquivos, se a tabela de respostas rápidas estiver vazia ela recebe as 8 sugeridas (/ola, /reserva, /confirmada, /aguarde, /evento, /cancelar, /aniversario, /obrigado), e se a de etiquetas estiver vazia recebe as 6 (Evento, Orçamento, Aniversário, Grupo grande, Reclamação, Fornecedor). Isso roda uma vez só: se depois alguém apagar todas, elas não voltam sozinhas.
+- Em CRM: configurações há os botões "Adicionar respostas sugeridas" e o novo "Adicionar etiquetas sugeridas", para repor as que faltarem.
+- Os textos não citam endereço, horário nem preço, para não inventar informação da casa. Ajuste ou crie respostas com esses dados em Configurações.
+
+### Campanha: só os campos do público escolhido
+O `crm-envios.js` já escondia os campos dos outros públicos com o atributo `hidden`, mas o CSS `.crm-campo { display: flex }` vencia o `hidden` e tudo aparecia junto. Agora `.crm-campo[hidden]` e `.crm-check[hidden]` ficam escondidos, e o PHP já manda os campos escondidos, sem piscar ao abrir a página.
+
+### Telefone de exemplo
+Os campos de telefone do CRM (Nova conversa, cadastro de cliente na ficha e simulador em Configurações) mostram "(31) 9XXXX-XXXX" em vez de um número que parecia real.
+
+### Testes (01/12/2026)
+Banco MariaDB temporário (XAMPP, porta separada) e `php -S` local, com reservas e clientes das duas casas, entrando como desenvolvedor no navegador:
+- Pampulha: 1 reserva hoje, 1 de amanhã a confirmar, só a aniversariante da Pampulha; a lista mostrou só reservas da Pampulha, sem a já confirmada, e "sem telefone válido" para o telefone "123". Todos: 2 reservas hoje, 2 aniversariantes, casa em cada linha, e "Abrir conversa" para quem já tinha conversa.
+- Com a conversa aberta, clicar em "Encerradas" e trocar o canal para Instagram manteve a conversa aberta.
+- Campanha: cada público mostrou só os campos dele, e a casa veio da escolha do topo. Lembretes com "As duas casas" manteve a escolha na seta de próximo dia.
+- Mesas no Casarão mostrou só as mesas do Casarão. Histórico na Pampulha mostrou a alteração da Pampulha e a de funcionário, e escondeu a do Casarão.
+- As 8 respostas e as 6 etiquetas entraram sozinhas no primeiro acesso (banco versão 4); o botão de etiquetas sugeridas respondeu "0 adicionadas" sem duplicar.
+- Nenhum erro de PHP no servidor local. Não foi testado na Hostinger.
+
+### Arquivos alterados
+`crm.php`, `crm-envios.php`, `crm-configuracoes.php`, `historico.php`, `mesas.php`, `lib/Crm.php`, `style.css` e, só pela versão nova do CSS (`20261201-14`): `area-reservas.php`, `clientes.php`, `dashboard.php`, `funcionarios.php`, `logs.php`, `painel-reservas.php`, `tipos-reserva.php` e `trocar-senha.php`. O banco se atualiza sozinho (versão 4 do CRM, só preenche sugestões).

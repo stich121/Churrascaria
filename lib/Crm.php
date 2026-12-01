@@ -25,8 +25,30 @@ const CRM_HUMAN_AGENT_SEGUNDOS = 604800;    // 7 dias
 const CRM_LIMITE_TEXTO_WHATSAPP = 4096;
 const CRM_LIMITE_TEXTO_PAGINA = 2000;
 const CRM_LIMITE_CORPO_WEBHOOK = 2097152;   // 2 MB
-const CRM_VERSAO_BANCO = 3;                // suba ao mudar tabelas: crmGarantirTabelas() atualiza sozinho
+const CRM_VERSAO_BANCO = 4;                // suba ao mudar tabelas: crmGarantirTabelas() atualiza sozinho
 const CRM_AUTOR_AUTOMATICO = 'CRM (automático)';
+
+// Respostas rápidas e etiquetas sugeridas: entram sozinhas uma vez (versão 4 do banco) se as tabelas
+// estiverem vazias, e de novo pelos botões "Adicionar ... sugeridas" em Configurações.
+const CRM_RESPOSTAS_SUGERIDAS = [
+    'ola' => '{saudacao}, {nome}! Aqui é da {churrascaria}. Como posso ajudar?',
+    'reserva' => 'Para reservar, me envie: o dia, o horário e quantas pessoas. Se for aniversário ou comemoração, me conte também!',
+    'confirmada' => 'Prontinho, {nome}! Sua reserva está confirmada: {proxima_reserva}. Até lá!',
+    'aguarde' => 'Só um instante, {nome}, já te respondo.',
+    'evento' => 'Que bom, {nome}! Para eventos e grupos, me conte a data, o horário, quantas pessoas e o motivo da comemoração que eu já vejo tudo para você.',
+    'cancelar' => 'Tudo bem, {nome}. Me confirme o dia e o nome da reserva que eu faço o cancelamento para você.',
+    'aniversario' => 'Feliz aniversário, {nome}! Venha comemorar com a gente na {churrascaria}.',
+    'obrigado' => 'Nós que agradecemos, {nome}! Qualquer coisa, é só chamar por aqui.',
+];
+
+const CRM_ETIQUETAS_SUGERIDAS = [
+    'Evento' => '#7b3fa0',
+    'Orçamento' => '#1f6fb2',
+    'Aniversário' => '#d4881f',
+    'Grupo grande' => '#2e7d4f',
+    'Reclamação' => '#c0392b',
+    'Fornecedor' => '#5d6d7e',
+];
 
 const CRM_CANAIS = [
     'whatsapp' => 'WhatsApp',
@@ -215,7 +237,7 @@ function crmLimparTexto(?string $texto, int $limite): string
 }
 
 /**
- * Telefone do WhatsApp (só dígitos, com DDI) no formato dos clientes: "(31) 98444-9047".
+ * Telefone do WhatsApp (só dígitos, com DDI) no formato dos clientes: "(31) 9XXXX-XXXX".
  * Número brasileiro de celular que chega sem o nono dígito (a Meta às vezes manda assim) ganha o 9.
  */
 function crmTelefoneExibicao(string $digitos): string
@@ -274,6 +296,36 @@ function crmSqlDigitos(string $coluna): string
  * Cria e atualiza as tabelas do CRM (o mesmo SQL está no schema.sql). A versão do banco fica em
  * crm_ajustes: com o banco já atualizado, custa uma consulta só por requisição.
  */
+/**
+ * Grava as respostas rápidas e as etiquetas sugeridas sem trocar as que já existem (mesmo atalho/nome).
+ * $soSeVazio: só preenche a tabela que ainda não tem nenhuma linha (primeira instalação).
+ * Devolve quantas de cada foram criadas: ['respostas' => n, 'etiquetas' => n].
+ */
+function crmAdicionarSugestoes(PDO $pdo, bool $soSeVazio = false, array $tipos = ['respostas', 'etiquetas']): array
+{
+    $criadas = ['respostas' => 0, 'etiquetas' => 0];
+
+    if (in_array('respostas', $tipos, true)
+        && (!$soSeVazio || (int) $pdo->query('SELECT COUNT(*) FROM crm_respostas_rapidas')->fetchColumn() === 0)) {
+        $inserir = $pdo->prepare('INSERT IGNORE INTO crm_respostas_rapidas (atalho, texto, criado_em) VALUES (?, ?, ?)');
+        foreach (CRM_RESPOSTAS_SUGERIDAS as $atalho => $texto) {
+            $inserir->execute([$atalho, $texto, crmAgora()]);
+            $criadas['respostas'] += $inserir->rowCount();
+        }
+    }
+
+    if (in_array('etiquetas', $tipos, true)
+        && (!$soSeVazio || (int) $pdo->query('SELECT COUNT(*) FROM crm_etiquetas')->fetchColumn() === 0)) {
+        $inserir = $pdo->prepare('INSERT IGNORE INTO crm_etiquetas (nome, cor) VALUES (?, ?)');
+        foreach (CRM_ETIQUETAS_SUGERIDAS as $nome => $cor) {
+            $inserir->execute([$nome, $cor]);
+            $criadas['etiquetas'] += $inserir->rowCount();
+        }
+    }
+
+    return $criadas;
+}
+
 function crmGarantirTabelas(PDO $pdo): void
 {
     static $verificado = false;
@@ -289,6 +341,9 @@ function crmGarantirTabelas(PDO $pdo): void
 
     if ($versao < CRM_VERSAO_BANCO) {
         crmCriarTabelas($pdo);
+        if ($versao < 4) {
+            crmAdicionarSugestoes($pdo, true);
+        }
         $pdo->prepare(
             "INSERT INTO crm_ajustes (chave, valor, atualizado_em) VALUES ('versao_banco', ?, ?)
              ON DUPLICATE KEY UPDATE valor = VALUES(valor), atualizado_em = VALUES(atualizado_em)"

@@ -648,33 +648,46 @@ function crmContadores(PDO $pdo): array
     ];
 }
 
-/** O "painel do dia" que aparece quando nenhuma conversa está aberta. */
-function crmPainelDia(PDO $pdo): array
+/**
+ * O "painel do dia" que aparece quando nenhuma conversa está aberta. $casa: nome da churrascaria escolhida
+ * no topo (null = as duas). A fila de envios é uma só para as duas casas.
+ */
+function crmPainelDia(PDO $pdo, ?string $casa): array
 {
     $hoje = crmHojeYmd();
     $amanha = crmAgoraDt()->modify('+1 day')->format('Y-m-d');
+    $casaSql = $casa !== null ? ' AND r.churrascaria = ?' : '';
+    $casaParam = $casa !== null ? [$casa] : [];
+    $clienteCasaSql = $casa !== null ? ' AND cl.churrascaria = ?' : '';
+
     $reservas = $pdo->prepare(
-        "SELECT COUNT(*) AS total, COALESCE(SUM(pessoas), 0) AS pessoas, COALESCE(SUM(confirmacao = 'Confirmado'), 0) AS confirmadas
-         FROM reservas WHERE data_reserva = ? AND status_reserva = 'Reservado'"
+        "SELECT COUNT(*) AS total, COALESCE(SUM(r.pessoas), 0) AS pessoas, COALESCE(SUM(r.confirmacao = 'Confirmado'), 0) AS confirmadas
+         FROM reservas r WHERE r.data_reserva = ? AND r.status_reserva = 'Reservado'{$casaSql}"
     );
-    $reservas->execute([$hoje]);
+    $reservas->execute(array_merge([$hoje], $casaParam));
     $reservasHoje = $reservas->fetch(PDO::FETCH_ASSOC);
-    $reservas->execute([$amanha]);
+    $reservas->execute(array_merge([$amanha], $casaParam));
     $reservasAmanha = $reservas->fetch(PDO::FETCH_ASSOC);
 
-    $lembretes = $pdo->prepare("SELECT COUNT(*) FROM crm_envios WHERE tipo = 'lembrete' AND status = 'enviado' AND chave LIKE ?");
-    $lembretes->execute(['lembrete:reserva:%:' . $amanha]);
+    $lembretes = $pdo->prepare(
+        "SELECT COUNT(*) FROM crm_envios e LEFT JOIN reservas r ON r.id = e.reserva_id
+         WHERE e.tipo = 'lembrete' AND e.status = 'enviado' AND e.chave LIKE ?{$casaSql}"
+    );
+    $lembretes->execute(array_merge(['lembrete:reserva:%:' . $amanha], $casaParam));
 
-    $aniversariantes = $pdo->prepare("SELECT id, nome FROM clientes WHERE MONTH(data_nascimento) * 100 + DAY(data_nascimento) = ? ORDER BY nome");
-    $aniversariantes->execute([(int) str_replace('-', '', substr($hoje, 5))]); // mês*100+dia: número, sem comparar texto (collation)
+    $aniversariantes = $pdo->prepare("SELECT cl.id, cl.nome FROM clientes cl WHERE MONTH(cl.data_nascimento) * 100 + DAY(cl.data_nascimento) = ?{$clienteCasaSql} ORDER BY cl.nome");
+    $aniversariantes->execute(array_merge([(int) str_replace('-', '', substr($hoje, 5))], $casaParam)); // mês*100+dia: número, sem comparar texto (collation)
     $semana = [];
     for ($i = 0; $i < 7; $i++) {
         $semana[] = (int) crmAgoraDt()->modify('+' . $i . ' days')->format('nd');
     }
-    $aniversariosSemana = $pdo->prepare("SELECT COUNT(*) FROM clientes WHERE MONTH(data_nascimento) * 100 + DAY(data_nascimento) IN (" . implode(',', array_fill(0, 7, '?')) . ')');
-    $aniversariosSemana->execute($semana);
-    $parabens = $pdo->prepare("SELECT COUNT(*) FROM crm_envios WHERE tipo = 'aniversario' AND status = 'enviado' AND enviado_em >= ?");
-    $parabens->execute([$hoje . ' 00:00:00']);
+    $aniversariosSemana = $pdo->prepare("SELECT COUNT(*) FROM clientes cl WHERE MONTH(cl.data_nascimento) * 100 + DAY(cl.data_nascimento) IN (" . implode(',', array_fill(0, 7, '?')) . "){$clienteCasaSql}");
+    $aniversariosSemana->execute(array_merge($semana, $casaParam));
+    $parabens = $pdo->prepare(
+        "SELECT COUNT(*) FROM crm_envios e LEFT JOIN clientes cl ON cl.id = e.cliente_id
+         WHERE e.tipo = 'aniversario' AND e.status = 'enviado' AND e.enviado_em >= ?{$clienteCasaSql}"
+    );
+    $parabens->execute(array_merge([$hoje . ' 00:00:00'], $casaParam));
 
     return [
         'amanha' => $amanha,
@@ -685,7 +698,48 @@ function crmPainelDia(PDO $pdo): array
         'aniversarios_semana' => (int) $aniversariosSemana->fetchColumn(),
         'parabens_hoje' => (int) $parabens->fetchColumn(),
         'fila' => (int) $pdo->query("SELECT COUNT(*) FROM crm_envios WHERE status = 'pendente'")->fetchColumn(),
+        'a_confirmar' => crmReservasAConfirmar($pdo, $casa),
     ];
+}
+
+/**
+ * Reservas ativas de hoje até depois de amanhã que ainda não foram confirmadas, para a lista do painel do dia.
+ * Cada uma vem com 'conversa_id' (conversa do WhatsApp do mesmo telefone, se existir), 'lembrete' (já saiu
+ * lembrete pelo CRM) e 'telefone_valido'. Hoje, só as que ainda não passaram do horário.
+ */
+function crmReservasAConfirmar(PDO $pdo, ?string $casa, int $dias = 2, int $limite = 40): array
+{
+    $agora = crmAgoraDt();
+    $stmt = $pdo->prepare(
+        "SELECT r.id, r.nome_cliente, r.telefone, r.churrascaria, r.data_reserva, r.hora_reserva, r.pessoas, r.tipo_reserva,
+                (SELECT COUNT(*) FROM crm_envios e WHERE e.reserva_id = r.id AND e.tipo = 'lembrete' AND e.status = 'enviado') AS lembretes
+         FROM reservas r
+         WHERE r.status_reserva = 'Reservado' AND (r.confirmacao IS NULL OR r.confirmacao <> 'Confirmado')
+           AND r.data_reserva BETWEEN ? AND ?" . ($casa !== null ? ' AND r.churrascaria = ?' : '') . "
+           AND (r.data_reserva > ? OR r.hora_reserva >= ?)
+         ORDER BY r.data_reserva, r.hora_reserva, r.nome_cliente
+         LIMIT " . (int) $limite
+    );
+    $hoje = $agora->format('Y-m-d');
+    $parametros = [$hoje, (clone $agora)->modify('+' . $dias . ' days')->format('Y-m-d')];
+    if ($casa !== null) {
+        $parametros[] = $casa;
+    }
+    $parametros[] = $hoje;
+    $umaHoraAtras = (clone $agora)->modify('-1 hour'); // quem está chegando agora ainda aparece
+    $parametros[] = $umaHoraAtras->format('Y-m-d') === $hoje ? $umaHoraAtras->format('H:i:s') : '00:00:00';
+    $stmt->execute($parametros);
+
+    $lista = [];
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $reserva) {
+        $conversa = crmConversaPorTelefone($pdo, (string) $reserva['telefone']);
+        $reserva['conversa_id'] = $conversa !== null ? (int) $conversa['id'] : null;
+        $reserva['lembrete'] = (int) $reserva['lembretes'] > 0;
+        $reserva['telefone_valido'] = crmChaveTelefone((string) $reserva['telefone']) !== null;
+        $lista[] = $reserva;
+    }
+
+    return $lista;
 }
 
 $conversaAtual = null;
@@ -815,7 +869,8 @@ $mostrarNova = ($_GET['nova'] ?? '') === '1';
 // Dados da "Nova conversa" vindos de um atalho ou de um envio que falhou (lidos uma vez).
 $novaDados = $mostrarNova && is_array($_SESSION['crm_nova_dados'] ?? null) ? $_SESSION['crm_nova_dados'] : [];
 unset($_SESSION['crm_nova_dados']);
-$painelDia = $conversaAtual === null && !$mostrarNova ? crmPainelDia($pdo) : null;
+$casaCrm = nomeChurrascariaSelecionada(); // casa escolhida no topo (null = as duas)
+$painelDia = $conversaAtual === null && !$mostrarNova ? crmPainelDia($pdo, $casaCrm) : null;
 $fichaAberta = ($_GET['ficha'] ?? '') === '1';
 
 /** Campos do modelo (seleção + variáveis + prévia), usados na conversa e na nova conversa. */
@@ -877,7 +932,7 @@ $configJs = [
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title><?= $contadores['naoLidas'] > 0 ? '(' . $contadores['naoLidas'] . ') ' : '' ?>CRM - Churrascaria Pampulha</title>
-    <link rel="stylesheet" href="style.css?v=20261201-13">
+    <link rel="stylesheet" href="style.css?v=20261201-14">
     <?php include __DIR__ . '/pwa-head.php'; ?>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <?php // Emojis coloridos iguais em qualquer computador (o Windows não desenha bandeiras nem os emojis novos). ?>
@@ -931,6 +986,8 @@ $configJs = [
                         </div>
                     </div>
 
+                    <?php // Trocar de aba, canal, etiqueta ou buscar não fecha a conversa aberta (mesmo que ela saia da lista). ?>
+                    <?php $manterConversa = $conversaAtual !== null && !$mostrarNova ? ['c' => $conversaAtualId] : []; ?>
                     <form method="GET" action="crm.php" class="crm-filtros" role="search">
                         <input type="search" name="busca" id="crm-busca" value="<?= e($filtros['busca']) ?>" placeholder="Buscar nome, telefone ou mensagem (Ctrl+K)" aria-label="Buscar conversas">
                         <div class="crm-filtros-linha">
@@ -950,6 +1007,7 @@ $configJs = [
                             <?php endif; ?>
                         </div>
                         <input type="hidden" name="aba" value="<?= e($filtros['aba']) ?>">
+                        <?php if ($manterConversa !== []): ?><input type="hidden" name="c" value="<?= (int) $manterConversa['c'] ?>"><?php endif; ?>
                     </form>
 
                     <nav class="crm-abas" aria-label="Situação">
@@ -958,7 +1016,7 @@ $configJs = [
                             $abaAtiva = ($filtros['aba'] === '' ? 'todas' : $filtros['aba']) === $chaveAba;
                             $contadorAba = $chaveAba === 'aguardando' ? $contadores['aguardando'] : ($chaveAba === 'nao_lidas' ? $contadores['conversasNaoLidas'] : 0);
                             ?>
-                            <a href="<?= e(crmUrl(array_merge($filtros, ['aba' => $chaveAba === 'todas' ? '' : $chaveAba]))) ?>" class="crm-aba<?= $abaAtiva ? ' is-ativa' : '' ?>"<?= $abaAtiva ? ' aria-current="true"' : '' ?> data-aba="<?= e($chaveAba) ?>">
+                            <a href="<?= e(crmUrl(array_merge($filtros, ['aba' => $chaveAba === 'todas' ? '' : $chaveAba]), $manterConversa)) ?>" class="crm-aba<?= $abaAtiva ? ' is-ativa' : '' ?>"<?= $abaAtiva ? ' aria-current="true"' : '' ?> data-aba="<?= e($chaveAba) ?>">
                                 <?= e($rotuloAba) ?><?php if (in_array($chaveAba, ['aguardando', 'nao_lidas'], true)): ?> <span class="crm-aba-contador" data-contador-aba="<?= e($chaveAba) ?>"<?= $contadorAba === 0 ? ' hidden' : '' ?>><?= $contadorAba ?></span><?php endif; ?>
                             </a>
                         <?php endforeach; ?>
@@ -991,7 +1049,7 @@ $configJs = [
                                             <input type="search" id="crm-nova-busca" placeholder="Nome ou telefone" autocomplete="off"></label>
                                         <ul id="crm-nova-resultado" class="crm-resultado-clientes"></ul>
                                     </div>
-                                    <label class="crm-campo"><span>Telefone (com DDD)</span><input type="tel" name="telefone" id="crm-nova-telefone" required placeholder="(31) 98444-9047" autocomplete="off" value="<?= e((string) ($novaDados['telefone'] ?? '')) ?>"></label>
+                                    <label class="crm-campo"><span>Telefone (com DDD)</span><input type="tel" name="telefone" id="crm-nova-telefone" required placeholder="(31) 9XXXX-XXXX" autocomplete="off" value="<?= e((string) ($novaDados['telefone'] ?? '')) ?>"></label>
                                     <label class="crm-campo"><span>Nome (opcional)</span><input type="text" name="nome" id="crm-nova-nome" maxlength="200" value="<?= e((string) ($novaDados['nome'] ?? '')) ?>"></label>
                                     <?= crmCamposTemplate($templatesAprovados, 'nova') ?>
                                     <button type="submit" class="btn btn-primary btn-sm"><i class="fa-solid fa-paper-plane"></i>Enviar modelo</button>
@@ -1001,6 +1059,7 @@ $configJs = [
                     <?php elseif ($conversaAtual === null): ?>
                         <div class="crm-painel-dia">
                             <h3><i class="fa-solid fa-sun"></i> <?= e(crmSaudacao()) ?>, <?= e(crmPrimeiroNome($autor['nome']) ?: 'equipe') ?>! Hoje é <?= e(crmDataExtenso(crmHojeYmd())) ?>.</h3>
+                            <p class="crm-ajuda crm-painel-casa"><i class="fa-solid fa-location-dot" aria-hidden="true"></i> Reservas e aniversários: <strong><?= e($casaCrm ?? "as duas casas") ?></strong> (troque no topo da página). As conversas são de todas as casas.</p>
                             <div class="crm-cartoes-dia">
                                 <a class="crm-cartao-dia<?= $contadores['aguardando'] > 0 ? ' crm-cartao-dia--alerta' : '' ?>" href="<?= e(crmUrl(['aba' => 'aguardando'])) ?>">
                                     <i class="fa-regular fa-hourglass-half" aria-hidden="true"></i>
@@ -1012,19 +1071,19 @@ $configJs = [
                                     <strong data-contador-painel="naoLidas"><?= $contadores['naoLidas'] ?></strong>
                                     <span>mensagens não lidas</span>
                                 </a>
-                                <a class="crm-cartao-dia" href="painel-reservas.php?<?= e(http_build_query(['data' => crmHojeYmd(), 'casas' => 'ambas'])) ?>">
+                                <a class="crm-cartao-dia" href="painel-reservas.php?<?= e(http_build_query(['data' => crmHojeYmd()] + ($casaCrm === null ? ['casas' => 'ambas'] : []))) ?>">
                                     <i class="fa-solid fa-utensils" aria-hidden="true"></i>
                                     <strong><?= (int) $painelDia['reservas_hoje']['total'] ?></strong>
                                     <span>reservas hoje · <?= (int) $painelDia['reservas_hoje']['pessoas'] ?> pessoas · <?= (int) $painelDia['reservas_hoje']['confirmadas'] ?> confirmadas</span>
                                 </a>
                                 <?php $pendentesAmanha = (int) $painelDia['reservas_amanha']['total'] - (int) $painelDia['reservas_amanha']['confirmadas']; ?>
-                                <a class="crm-cartao-dia<?= $pendentesAmanha > 0 && $painelDia['lembretes_amanha'] === 0 ? ' crm-cartao-dia--acao' : '' ?>" href="crm-envios.php?<?= e(http_build_query(['aba' => 'lembretes', 'data' => $painelDia['amanha']])) ?>">
+                                <a class="crm-cartao-dia<?= $pendentesAmanha > 0 && $painelDia['lembretes_amanha'] === 0 ? ' crm-cartao-dia--acao' : '' ?>" href="crm-envios.php?<?= e(http_build_query(['aba' => 'lembretes', 'data' => $painelDia['amanha'], 'casa' => (string) $casaCrm])) ?>">
                                     <i class="fa-solid fa-bell" aria-hidden="true"></i>
                                     <strong><?= $pendentesAmanha ?></strong>
                                     <span>reservas de amanhã a confirmar · <?= $painelDia['lembretes_amanha'] ?> lembrete(s) enviado(s)</span>
                                     <em>Enviar lembretes <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></em>
                                 </a>
-                                <a class="crm-cartao-dia<?= $painelDia['aniversariantes_hoje'] !== [] && $painelDia['parabens_hoje'] === 0 ? ' crm-cartao-dia--acao' : '' ?>" href="crm-envios.php?aba=aniversariantes">
+                                <a class="crm-cartao-dia<?= $painelDia['aniversariantes_hoje'] !== [] && $painelDia['parabens_hoje'] === 0 ? ' crm-cartao-dia--acao' : '' ?>" href="crm-envios.php?<?= e(http_build_query(['aba' => 'aniversariantes', 'periodo' => 'hoje', 'casa' => (string) $casaCrm])) ?>">
                                     <i class="fa-solid fa-cake-candles" aria-hidden="true"></i>
                                     <strong><?= count($painelDia['aniversariantes_hoje']) ?></strong>
                                     <span>
@@ -1038,6 +1097,36 @@ $configJs = [
                                     <strong><?= ($ajustes['auto_lembrete'] === '1') + ($ajustes['auto_aniversario'] === '1') + ($ajustes['ausencia_ativa'] === '1') ?>/3</strong>
                                     <span>automações ligadas<?= $painelDia['fila'] > 0 ? ' · ' . $painelDia['fila'] . ' envio(s) na fila' : '' ?><?= $ajustes['cron_ultima_execucao'] !== '' ? ' · cron rodou ' . e(crmFormatarDataHora($ajustes['cron_ultima_execucao'], true)) : '' ?></span>
                                 </a>
+                            </div>
+                            <?php $aConfirmar = $painelDia['a_confirmar']; ?>
+                            <div class="crm-a-confirmar" id="crm-a-confirmar">
+                                <h4><i class="fa-regular fa-calendar-check" aria-hidden="true"></i> Reservas sem confirmação <span class="crm-ajuda">hoje, amanhã e depois de amanhã<?= count($aConfirmar) >= 40 ? ' · mostrando as 40 primeiras' : '' ?></span></h4>
+                                <?php if ($aConfirmar === []): ?>
+                                    <p class="crm-vazio">Nenhuma reserva esperando confirmação nos próximos dias.</p>
+                                <?php else: ?>
+                                    <ul class="crm-a-confirmar-lista">
+                                        <?php $diaAnterior = null; ?>
+                                        <?php foreach ($aConfirmar as $reserva): ?>
+                                            <?php if ($reserva['data_reserva'] !== $diaAnterior): $diaAnterior = $reserva['data_reserva']; ?>
+                                                <li class="crm-a-confirmar-dia"><?= e(crmDataExtenso((string) $reserva['data_reserva'], true)) ?></li>
+                                            <?php endif; ?>
+                                            <li class="crm-a-confirmar-item">
+                                                <span class="crm-a-confirmar-hora"><?= e(crmHoraFalada((string) $reserva['hora_reserva'])) ?></span>
+                                                <span class="crm-a-confirmar-info">
+                                                    <strong><?= e((string) $reserva['nome_cliente']) ?></strong>
+                                                    <span><?= (int) $reserva['pessoas'] ?> pessoa(s)<?= $reserva['tipo_reserva'] ? ' · ' . e((string) $reserva['tipo_reserva']) : '' ?><?= $casaCrm === null ? ' · ' . e((string) $reserva['churrascaria']) : '' ?><?= $reserva['lembrete'] ? ' · <span class="crm-selo-mini">lembrete enviado</span>' : '' ?></span>
+                                                </span>
+                                                <?php if (!$reserva['telefone_valido']): ?>
+                                                    <span class="crm-ajuda" title="Corrija o telefone no cadastro da reserva">sem telefone válido</span>
+                                                <?php elseif ($reserva['conversa_id'] !== null): ?>
+                                                    <a class="btn btn-outline btn-sm" href="<?= e(crmUrl($filtros, ['c' => $reserva['conversa_id']])) ?>"><i class="fa-brands fa-whatsapp"></i>Abrir conversa</a>
+                                                <?php else: ?>
+                                                    <a class="btn btn-outline btn-sm" href="crm.php?<?= e(http_build_query(['abrir_reserva' => (int) $reserva['id']])) ?>" title="Não há conversa com este número: abre a Nova conversa (modelo aprovado)"><i class="fa-brands fa-whatsapp"></i>Conversar</a>
+                                                <?php endif; ?>
+                                            </li>
+                                        <?php endforeach; ?>
+                                    </ul>
+                                <?php endif; ?>
                             </div>
                             <p class="crm-ajuda crm-dica-teclado"><i class="fa-regular fa-keyboard"></i> <kbd>Ctrl</kbd>+<kbd>K</kbd> busca · <kbd>Alt</kbd>+<kbd>A</kbd> abre quem espera há mais tempo · <kbd>?</kbd> mostra todos os atalhos</p>
                         </div>
@@ -1291,7 +1380,7 @@ $configJs = [
                                         <label class="crm-campo crm-campo--largo"><span>Nome do cliente</span>
                                             <input type="text" name="nome" maxlength="100" required value="<?= e($valorForm('nome', (string) ($clienteAtual['nome'] ?? $conversaAtual['nome_contato']))) ?>"></label>
                                         <label class="crm-campo"><span>Telefone</span>
-                                            <input type="tel" name="telefone" maxlength="20" required placeholder="(31) 98444-9047" value="<?= e($valorForm('telefone', (string) ($clienteAtual['telefone'] ?? ($conversaAtual['telefone'] ?? '')))) ?>"></label>
+                                            <input type="tel" name="telefone" maxlength="20" required placeholder="(31) 9XXXX-XXXX" value="<?= e($valorForm('telefone', (string) ($clienteAtual['telefone'] ?? ($conversaAtual['telefone'] ?? '')))) ?>"></label>
                                         <label class="crm-campo"><span>Churrascaria</span>
                                             <select name="churrascaria">
                                                 <?php $casaPadrao = $valorForm('churrascaria', (string) ($clienteAtual['churrascaria'] ?? (nomeChurrascariaSelecionada() ?? CHURRASCARIA_PADRAO))); ?>

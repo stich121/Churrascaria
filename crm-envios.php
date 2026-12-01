@@ -65,7 +65,11 @@ function crmFiltrosEnvio(array $fonte): array
 
     return [
         'data' => crmDataFiltro($fonte['data'] ?? '', $amanha),
-        'casa' => crmCasaFiltro($fonte['casa'] ?? ''),
+        // Sem ?casa= (ou ao trocar a casa no menu, ?churrascaria=), vale a casa escolhida no topo;
+        // ?casa= vazio é "as duas casas".
+        'casa' => !array_key_exists('casa', $fonte) || isset($fonte['churrascaria'])
+            ? nomeChurrascariaSelecionada()
+            : crmCasaFiltro($fonte['casa']),
         'pendentes' => ($fonte['pendentes'] ?? '1') === '1',
         'periodo' => in_array($fonte['periodo'] ?? '', ['hoje', 'semana', 'mes'], true) ? $fonte['periodo'] : 'semana',
         'mes' => max(1, min(12, (int) ($fonte['mes'] ?? crmAgoraDt()->format('n')))),
@@ -112,8 +116,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $loteId = (int) ($_POST['lote_id'] ?? 0);
 
     if ($acao === 'criar_lote') {
-        $voltar = 'crm-envios.php?' . http_build_query(['aba' => $aba] + array_filter([
-            'data' => $filtros['data'], 'casa' => $filtros['casa'], 'periodo' => $filtros['periodo'], 'modelo' => $filtros['modelo'],
+        $voltar = 'crm-envios.php?' . http_build_query(['aba' => $aba, 'casa' => (string) $filtros['casa']] + array_filter([
+            'data' => $filtros['data'], 'periodo' => $filtros['periodo'], 'modelo' => $filtros['modelo'],
         ]));
         $template = crmBuscarTemplate($pdo, $filtros['modelo']);
         if ($template === null || $template['status'] !== 'APPROVED' || empty($template['suportado'])) {
@@ -328,7 +332,7 @@ function crmDinheiroEnvio(float $valor): string
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CRM: envios - Churrascaria Pampulha</title>
-    <link rel="stylesheet" href="style.css?v=20261201-13">
+    <link rel="stylesheet" href="style.css?v=20261201-14">
     <?php include __DIR__ . '/pwa-head.php'; ?>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
@@ -372,9 +376,9 @@ function crmDinheiroEnvio(float $valor): string
                         <?php if ($aba === 'lembretes'): ?>
                             <label class="crm-campo"><span>Reservas do dia</span>
                                 <span class="crm-data-setas">
-                                    <a href="crm-envios.php?<?= e(http_build_query(['aba' => 'lembretes', 'data' => (new DateTime($filtros['data']))->modify('-1 day')->format('Y-m-d'), 'casa' => $filtros['casa'], 'modelo' => $filtros['modelo'] ?: null])) ?>" aria-label="Dia anterior"><i class="fa-solid fa-chevron-left"></i></a>
+                                    <a href="crm-envios.php?<?= e(http_build_query(['aba' => 'lembretes', 'data' => (new DateTime($filtros['data']))->modify('-1 day')->format('Y-m-d'), 'casa' => (string) $filtros['casa'], 'modelo' => $filtros['modelo'] ?: null])) ?>" aria-label="Dia anterior"><i class="fa-solid fa-chevron-left"></i></a>
                                     <input type="date" name="data" value="<?= e($filtros['data']) ?>" onchange="this.form.submit()">
-                                    <a href="crm-envios.php?<?= e(http_build_query(['aba' => 'lembretes', 'data' => (new DateTime($filtros['data']))->modify('+1 day')->format('Y-m-d'), 'casa' => $filtros['casa'], 'modelo' => $filtros['modelo'] ?: null])) ?>" aria-label="Próximo dia"><i class="fa-solid fa-chevron-right"></i></a>
+                                    <a href="crm-envios.php?<?= e(http_build_query(['aba' => 'lembretes', 'data' => (new DateTime($filtros['data']))->modify('+1 day')->format('Y-m-d'), 'casa' => (string) $filtros['casa'], 'modelo' => $filtros['modelo'] ?: null])) ?>" aria-label="Próximo dia"><i class="fa-solid fa-chevron-right"></i></a>
                                 </span></label>
                             <label class="crm-check crm-check--filtro"><input type="checkbox" name="pendentes" value="1"<?= $filtros['pendentes'] ? ' checked' : '' ?> onchange="if (!this.checked) { var h = document.createElement('input'); h.type = 'hidden'; h.name = 'pendentes'; h.value = '0'; this.form.appendChild(h); } this.form.submit()"> <span>Desmarcar as já confirmadas</span></label>
                         <?php elseif ($aba === 'aniversariantes'): ?>
@@ -400,18 +404,18 @@ function crmDinheiroEnvio(float $valor): string
                                         <option value="<?= e($valorPublico) ?>"<?= $filtros['publico'] === $valorPublico ? ' selected' : '' ?>><?= e($rotuloPublico) ?></option>
                                     <?php endforeach; ?>
                                 </select></label>
-                            <label class="crm-campo" data-publico="aniversariantes_mes"><span>Mês</span>
+                            <label class="crm-campo" data-publico="aniversariantes_mes"<?= $filtros['publico'] !== 'aniversariantes_mes' ? ' hidden' : '' ?>><span>Mês</span>
                                 <select name="mes">
                                     <?php for ($m = 1; $m <= 12; $m++): ?>
                                         <option value="<?= $m ?>"<?= $filtros['mes'] === $m ? ' selected' : '' ?>><?= e(mb_convert_case(CRM_MESES[$m], MB_CASE_TITLE, 'UTF-8')) ?></option>
                                     <?php endfor; ?>
                                 </select></label>
-                            <label class="crm-campo" data-publico="inativos"><span>Sem reserva há mais de (dias)</span>
+                            <label class="crm-campo" data-publico="inativos"<?= $filtros['publico'] !== 'inativos' ? ' hidden' : '' ?>><span>Sem reserva há mais de (dias)</span>
                                 <input type="number" name="dias" min="7" max="3650" value="<?= (int) $filtros['dias'] ?>"></label>
-                            <label class="crm-check crm-check--filtro" data-publico="inativos"><input type="checkbox" name="nunca" value="1"<?= $filtros['nunca'] ? ' checked' : '' ?>> <span>Incluir quem nunca reservou</span></label>
-                            <label class="crm-campo" data-publico="vieram"><span>De</span><input type="date" name="de" value="<?= e($filtros['de']) ?>"></label>
-                            <label class="crm-campo" data-publico="vieram"><span>Até</span><input type="date" name="ate" value="<?= e($filtros['ate']) ?>"></label>
-                            <label class="crm-campo" data-publico="reserva_dia"><span>Dia da reserva</span><input type="date" name="data_reserva" value="<?= e($filtros['data_reserva']) ?>"></label>
+                            <label class="crm-check crm-check--filtro" data-publico="inativos"<?= $filtros['publico'] !== 'inativos' ? ' hidden' : '' ?>><input type="checkbox" name="nunca" value="1"<?= $filtros['nunca'] ? ' checked' : '' ?>> <span>Incluir quem nunca reservou</span></label>
+                            <label class="crm-campo" data-publico="vieram"<?= $filtros['publico'] !== 'vieram' ? ' hidden' : '' ?>><span>De</span><input type="date" name="de" value="<?= e($filtros['de']) ?>"></label>
+                            <label class="crm-campo" data-publico="vieram"<?= $filtros['publico'] !== 'vieram' ? ' hidden' : '' ?>><span>Até</span><input type="date" name="ate" value="<?= e($filtros['ate']) ?>"></label>
+                            <label class="crm-campo" data-publico="reserva_dia"<?= $filtros['publico'] !== 'reserva_dia' ? ' hidden' : '' ?>><span>Dia da reserva</span><input type="date" name="data_reserva" value="<?= e($filtros['data_reserva']) ?>"></label>
                         <?php endif; ?>
                         <label class="crm-campo"><span>Casa</span>
                             <select name="casa"<?= $aba !== 'campanha' ? ' onchange="this.form.submit()"' : '' ?>>

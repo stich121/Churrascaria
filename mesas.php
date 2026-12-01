@@ -51,7 +51,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-$mesas = $pdo->query('SELECT id, capacidade, quantidade, churrascaria FROM mesas ORDER BY churrascaria, capacidade, id')->fetchAll();
+// Só as mesas da casa escolhida no menu ("Todos" mostra as duas).
+$casaMesas = nomeChurrascariaSelecionada();
+if ($casaMesas !== null) {
+    $stmtMesas = $pdo->prepare('SELECT id, capacidade, quantidade, churrascaria FROM mesas WHERE churrascaria = ? OR (churrascaria IS NULL AND ? = ?) ORDER BY capacidade, id');
+    $stmtMesas->execute([$casaMesas, $casaMesas, CHURRASCARIA_PADRAO]); // mesa antiga sem casa é da casa padrão
+    $mesas = $stmtMesas->fetchAll();
+} else {
+    $mesas = $pdo->query('SELECT id, capacidade, quantidade, churrascaria FROM mesas ORDER BY churrascaria, capacidade, id')->fetchAll();
+}
 $totalMesas = 0;
 $totalLugares = 0;
 foreach ($mesas as $mesa) {
@@ -65,7 +73,7 @@ foreach ($mesas as $mesa) {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Mesas do Espaço - Churrascaria Pampulha</title>
-    <link rel="stylesheet" href="style.css?v=20261201-13">
+    <link rel="stylesheet" href="style.css?v=20261201-14">
     <?php include __DIR__ . '/pwa-head.php'; ?>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
@@ -78,7 +86,7 @@ foreach ($mesas as $mesa) {
                 <div class="panel-header-icon"><i class="fa-solid fa-chair"></i></div>
                 <div>
                     <h2>Mesas do Espaço</h2>
-                    <p>Cadastre quantas mesas existem em cada capacidade</p>
+                    <p>Cadastre quantas mesas existem em cada capacidade · <?= e($casaMesas ?? 'as duas casas') ?></p>
                 </div>
             </div>
 
@@ -172,7 +180,7 @@ foreach ($mesas as $mesa) {
                     </tbody>
                 </table>
                 <?php if (empty($mesas)): ?>
-                    <p class="reservas-vazio" style="display: block;">Nenhuma mesa cadastrada ainda.</p>
+                    <p class="reservas-vazio" style="display: block;">Nenhuma mesa cadastrada<?= $casaMesas !== null ? ' em ' . e($casaMesas) : '' ?> ainda.</p>
                 <?php endif; ?>
             </div>
         </div>

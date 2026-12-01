@@ -337,21 +337,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if ($acao === 'sugerir_respostas') {
-        $sugestoes = [
-            'ola' => '{saudacao}, {nome}! Aqui é da {churrascaria}. Como posso ajudar?',
-            'reserva' => 'Para reservar, me envie: o dia, o horário e quantas pessoas. Se for aniversário ou comemoração, me conte também!',
-            'confirmada' => 'Prontinho, {nome}! Sua reserva está confirmada: {proxima_reserva}. Até lá!',
-            'aguarde' => 'Só um instante, {nome}, já te respondo.',
-            'aniversario' => 'Feliz aniversário, {nome}! Venha comemorar com a gente na {churrascaria}.',
-            'obrigado' => 'Nós que agradecemos, {nome}! Qualquer coisa, é só chamar por aqui.',
-        ];
-        $inserir = $pdo->prepare('INSERT IGNORE INTO crm_respostas_rapidas (atalho, texto, criado_em) VALUES (?, ?, ?)');
-        $criadas = 0;
-        foreach ($sugestoes as $atalho => $texto) {
-            $inserir->execute([$atalho, $texto, crmAgora()]);
-            $criadas += $inserir->rowCount();
-        }
+        $criadas = crmAdicionarSugestoes($pdo, false, ['respostas'])['respostas'];
         crmConfigAvisar('ok', $criadas . ' resposta(s) sugerida(s) adicionada(s). As que já existiam com o mesmo atalho ficaram como estavam.', 'respostas');
+    }
+
+    if ($acao === 'sugerir_etiquetas') {
+        $criadas = crmAdicionarSugestoes($pdo, false, ['etiquetas'])['etiquetas'];
+        crmConfigAvisar('ok', $criadas . ' etiqueta(s) sugerida(s) adicionada(s). As que já existiam com o mesmo nome ficaram como estavam.', 'etiquetas');
     }
 
     crmConfigAvisar('erro', 'Ação desconhecida.');
@@ -409,7 +401,7 @@ function crmDinheiro(float $valor): string
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CRM: configurações - Churrascaria Pampulha</title>
-    <link rel="stylesheet" href="style.css?v=20261201-13">
+    <link rel="stylesheet" href="style.css?v=20261201-14">
     <?php include __DIR__ . '/pwa-head.php'; ?>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
@@ -713,8 +705,13 @@ function crmDinheiro(float $valor): string
                     <label class="crm-campo crm-campo--cor"><span>Cor</span><input type="color" name="cor" value="#8b2e2e"></label>
                     <button type="submit" class="btn btn-primary btn-sm"><i class="fa-solid fa-plus"></i>Salvar etiqueta</button>
                 </form>
+                <form method="POST" action="crm-configuracoes.php" class="crm-form-separado">
+                    <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
+                    <input type="hidden" name="acao" value="sugerir_etiquetas">
+                    <button type="submit" class="crm-link-botao crm-link-botao--acao"><i class="fa-solid fa-wand-magic-sparkles"></i> Adicionar etiquetas sugeridas (<?= e(mb_strtolower(implode(', ', array_keys(CRM_ETIQUETAS_SUGERIDAS)))) ?>)</button>
+                </form>
                 <?php if ($etiquetas === []): ?>
-                    <p class="crm-vazio">Nenhuma etiqueta. Sugestões: Evento, Orçamento, Aniversário, Reclamação, Fornecedor.</p>
+                    <p class="crm-vazio">Nenhuma etiqueta ainda.</p>
                 <?php else: ?>
                     <ul class="crm-lista-config">
                         <?php foreach ($etiquetas as $etiqueta): ?>
@@ -745,7 +742,7 @@ function crmDinheiro(float $valor): string
                 <form method="POST" action="crm-configuracoes.php" class="crm-form-separado">
                     <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
                     <input type="hidden" name="acao" value="sugerir_respostas">
-                    <button type="submit" class="crm-link-botao crm-link-botao--acao"><i class="fa-solid fa-wand-magic-sparkles"></i> Adicionar respostas sugeridas (olá, reserva, confirmada, aguarde, aniversário, obrigado)</button>
+                    <button type="submit" class="crm-link-botao crm-link-botao--acao"><i class="fa-solid fa-wand-magic-sparkles"></i> Adicionar respostas sugeridas (<?= e(implode(', ', array_map(fn ($a) => '/' . $a, array_keys(CRM_RESPOSTAS_SUGERIDAS)))) ?>)</button>
                 </form>
                 <?php if ($respostas !== []): ?>
                     <ul class="crm-lista-config">
@@ -778,7 +775,7 @@ function crmDinheiro(float $valor): string
                                     <option value="<?= e($chaveCanal) ?>"><?= e($rotuloCanal) ?></option>
                                 <?php endforeach; ?>
                             </select></label>
-                        <label class="crm-campo"><span>Telefone (WhatsApp) ou ID (Messenger/Instagram)</span><input type="text" name="contato" maxlength="30" placeholder="(31) 98444-9047"></label>
+                        <label class="crm-campo"><span>Telefone (WhatsApp) ou ID (Messenger/Instagram)</span><input type="text" name="contato" maxlength="30" placeholder="(31) 9XXXX-XXXX"></label>
                         <label class="crm-campo"><span>Nome do perfil</span><input type="text" name="nome" maxlength="200" placeholder="Maria Silva"></label>
                     </div>
                     <label class="crm-campo"><span>Mensagem (ou legenda do arquivo)</span><textarea name="texto" rows="2" maxlength="4096" placeholder="Boa noite! Tem mesa para 6 pessoas sábado às 20h?"></textarea></label>

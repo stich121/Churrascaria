@@ -4738,6 +4738,26 @@ h1, h2, h3, h4 {
 .crm-cartao-dia--acao { background: #fdecef; box-shadow: 0 0 0 1px #f5c2cc; }
 .crm-dica-teclado { margin-top: 16px; }
 
+/* Painel do dia: casa escolhida e lista de reservas sem confirmação, com o botão de conversar. */
+.painel-reservas .crm-painel-casa { margin: -6px 0 12px; text-align: left; }
+.crm-a-confirmar { margin-top: 18px; }
+.painel-reservas .crm-a-confirmar h4 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; margin: 0 0 8px; font-size: 0.95rem; color: var(--secondary-color); text-align: left; }
+.crm-a-confirmar h4 .crm-ajuda { font-weight: 400; }
+.crm-a-confirmar .crm-vazio { padding: 0.6rem 0; }
+.crm-a-confirmar-lista { list-style: none; margin: 0; padding: 0; border-radius: 14px; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.06); overflow: hidden; }
+.crm-a-confirmar-dia { padding: 6px 14px; background: #faf6f4; font-size: 0.75rem; font-weight: 700; color: var(--text-light); text-transform: uppercase; letter-spacing: 0.03em; }
+.crm-a-confirmar-item { display: grid; grid-template-columns: 52px 1fr auto; align-items: center; gap: 10px; padding: 8px 14px; border-top: 1px solid rgba(0, 0, 0, 0.05); }
+.crm-a-confirmar-hora { font-weight: 700; font-variant-numeric: tabular-nums; color: var(--secondary-color); }
+.crm-a-confirmar-info { display: flex; flex-direction: column; min-width: 0; }
+.crm-a-confirmar-info strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.crm-a-confirmar-info > span { font-size: 0.8rem; color: var(--text-light); }
+.crm-a-confirmar-item .btn { white-space: nowrap; }
+.crm-selo-mini { display: inline-block; padding: 0 6px; border-radius: 999px; background: #e6f4ea; color: #1e6b3a; font-size: 0.72rem; font-weight: 600; }
+@media (max-width: 520px) {
+    .crm-a-confirmar-item { grid-template-columns: 44px 1fr; }
+    .crm-a-confirmar-item > .btn, .crm-a-confirmar-item > .crm-ajuda { grid-column: 2; justify-self: start; }
+}
+
 /* Avisos rápidos (toasts) */
 .crm-toasts {
     position: fixed;
@@ -4933,6 +4953,9 @@ h1, h2, h3, h4 {
 .crm-check--desligado { color: var(--text-light); cursor: default; }
 .crm-check--alerta { background: #fff4e0; border-radius: 8px; padding: 6px 8px; color: #7a4a00; font-weight: 600; }
 .crm-check--filtro { align-self: center; }
+/* Campos escondidos pelo atributo hidden (ex.: campos de outro público da Campanha): o display:flex acima vencia o hidden. */
+.crm-campo[hidden],
+.crm-check[hidden] { display: none; }
 .crm-reservas-anteriores { margin-top: 6px; }
 
 .crm-etiquetas-opcoes .crm-etiqueta-opcao {
