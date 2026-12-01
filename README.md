@@ -312,6 +312,12 @@ No `config.php` entram duas linhas novas, que já estão no `config.example.php`
    a chamar o `crm-cron.php` na pasta nova. O caminho exato aparece em Ajustes do CRM → Automações.
 8. Os avisos (sino) precisam ser ligados de novo no app, porque o endereço mudou.
 
+**Pacotes prontos para enviar** (gerados do commit, sem `config.php` nem arquivos fora do Git). No Gerenciador de
+Arquivos, envie o `.zip` para a pasta certa e use "Extrair":
+- `git archive --format=zip -o app-crm.zip HEAD:crm-app -- . ':!ferramentas'` → conteúdo da pasta do subdomínio (passo 2).
+- `git archive --format=zip -o site.zip HEAD auth.php menu-funcionario.php crm.php service-worker.js style.css config.example.php area-reservas.php clientes.php dashboard.php funcionarios.php historico.php logs.php mesas.php painel-reservas.php tipos-reserva.php trocar-senha.php`
+  → arquivos do site (passo 5), para a `public_html`.
+
 ### Como instalar o app
 - **Computador (Chrome ou Edge):** abra `crm.SEU-DOMINIO`, entre e clique em **Instalar app** no menu (ou no ícone de
   instalar na barra de endereço). O app ganha ícone na área de trabalho e no menu Iniciar e abre em janela própria.
