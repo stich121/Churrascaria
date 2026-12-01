@@ -663,3 +663,19 @@ simula "número sem WhatsApp" e "limite de envio"):
 - Conferir o **horário de atendimento** de cada dia antes de ligar a resposta de fora do horário (o padrão é 11:00 às 23:00
   todos os dias).
 - As automações começam desligadas: ligar o lembrete e o parabéns automáticos só depois de testar com um número próprio.
+
+## 🛠️ Correção 01/12/2026: CRM abria em branco em produção
+
+- **Sintoma:** ao clicar em CRM no site no ar, a página `crm.php` ficava toda branca (erro 500 com `display_errors` desligado).
+- **Causa (vista em Logs > Erros):** `SQLSTATE[HY000]: General error: 1267 Illegal mix of collations
+  (utf8mb4_unicode_ci,COERCIBLE) and (utf8mb4_general_ci,COERCIBLE) for operation '='`, em `crmPainelDia()`
+  (`crm.php`). A consulta dos aniversariantes comparava `DATE_FORMAT(data_nascimento, '%m-%d')` com o texto `'12-01'`.
+  No MySQL da Hostinger o texto gerado pelo `DATE_FORMAT` e o parâmetro saem com collations diferentes, e o banco recusa
+  a comparação. No XAMPP local as duas são iguais, por isso os testes não pegaram.
+- **Correção:** o dia do aniversário passou a ser comparado como **número**, `MONTH(data_nascimento) * 100 + DAY(data_nascimento)`
+  (ex.: 1º de dezembro = `1201`), sem texto e sem collation. Mudou em:
+  - `crm.php` → `crmPainelDia()` (aniversariantes de hoje e contagem da semana no painel do dia);
+  - `lib/CrmEnvios.php` → lista de aniversariantes do dia/semana em Envios (29/02 continua entrando em 28/02 nos anos comuns, como `229`).
+- **Regra para o futuro:** não comparar texto gerado por função do MySQL (`DATE_FORMAT`, `CONCAT` etc.) com parâmetro;
+  use número (`MONTH`, `DAY`, `YEAR`) ou compare direto com a coluna.
+- **Para pôr no ar:** subir `crm.php` e `lib/CrmEnvios.php` para a `public_html`.

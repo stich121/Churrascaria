@@ -404,12 +404,14 @@ function crmDestinosAniversario(PDO $pdo, string $periodo, ?int $mes, ?string $c
         $dias = [];
         for ($i = 0; $i < ($periodo === 'semana' ? 7 : 1); $i++) {
             $dia = (clone $hoje)->modify('+' . $i . ' days');
-            $dias[] = $dia->format('m-d');
+            $dias[] = (int) $dia->format('nd'); // mês*100+dia (ex.: 1201): compara número, não texto
             if ($dia->format('m-d') === '02-28' && !checkdate(2, 29, (int) $dia->format('Y'))) {
-                $dias[] = '02-29'; // nascido em 29/02 comemora em 28/02 nos anos comuns
+                $dias[] = 229; // nascido em 29/02 comemora em 28/02 nos anos comuns
             }
         }
-        $condicao = "DATE_FORMAT(data_nascimento, '%m-%d') IN (" . implode(',', array_fill(0, count($dias), '?')) . ')';
+        // Número em vez de DATE_FORMAT(...) = '12-01': no MySQL da Hostinger a comparação de texto
+        // gerado com o parâmetro dava "Illegal mix of collations" (erro 1267).
+        $condicao = "MONTH(data_nascimento) * 100 + DAY(data_nascimento) IN (" . implode(',', array_fill(0, count($dias), '?')) . ')';
         $parametros = $dias;
     }
 

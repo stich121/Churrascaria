@@ -604,13 +604,13 @@ function crmPainelDia(PDO $pdo): array
     $lembretes = $pdo->prepare("SELECT COUNT(*) FROM crm_envios WHERE tipo = 'lembrete' AND status = 'enviado' AND chave LIKE ?");
     $lembretes->execute(['lembrete:reserva:%:' . $amanha]);
 
-    $aniversariantes = $pdo->prepare("SELECT id, nome FROM clientes WHERE DATE_FORMAT(data_nascimento, '%m-%d') = ? ORDER BY nome");
-    $aniversariantes->execute([substr($hoje, 5)]);
+    $aniversariantes = $pdo->prepare("SELECT id, nome FROM clientes WHERE MONTH(data_nascimento) * 100 + DAY(data_nascimento) = ? ORDER BY nome");
+    $aniversariantes->execute([(int) str_replace('-', '', substr($hoje, 5))]); // mês*100+dia: número, sem comparar texto (collation)
     $semana = [];
     for ($i = 0; $i < 7; $i++) {
-        $semana[] = crmAgoraDt()->modify('+' . $i . ' days')->format('m-d');
+        $semana[] = (int) crmAgoraDt()->modify('+' . $i . ' days')->format('nd');
     }
-    $aniversariosSemana = $pdo->prepare("SELECT COUNT(*) FROM clientes WHERE DATE_FORMAT(data_nascimento, '%m-%d') IN (" . implode(',', array_fill(0, 7, '?')) . ')');
+    $aniversariosSemana = $pdo->prepare("SELECT COUNT(*) FROM clientes WHERE MONTH(data_nascimento) * 100 + DAY(data_nascimento) IN (" . implode(',', array_fill(0, 7, '?')) . ')');
     $aniversariosSemana->execute($semana);
     $parabens = $pdo->prepare("SELECT COUNT(*) FROM crm_envios WHERE tipo = 'aniversario' AND status = 'enviado' AND enviado_em >= ?");
     $parabens->execute([$hoje . ' 00:00:00']);
