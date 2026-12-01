@@ -295,7 +295,25 @@ No `config.php` entram duas linhas novas, que já estão no `config.example.php`
 - O `.htaccess` do app abre o `index.php` na raiz, esconde `lib/`, `logs/`, `ferramentas/` e os arquivos internos
   (`auth.php`, `conexao.php`...) e pede que o `service-worker.js` não fique em cache.
 
-### Como publicar na Hostinger
+### Publicação feita em 01/12/2026 (como está no ar)
+- **O site publica sozinho pelo GitHub:** a Hostinger está ligada ao repositório ("Implantação automática", filial `main`,
+  diretório `public_html`). Cada push na `main` copia o repositório inteiro para a `public_html`, inclusive a pasta
+  `crm-app/`, e apaga o que saiu do Git. Por isso os arquivos antigos do CRM já sumiram do site sozinhos (`crm-envios.php`,
+  `lib/Crm.php` etc. dão 404) e **não é preciso enviar zip nem apagar nada à mão**.
+- **Subdomínio:** `crm.churrascariapampulha.com.br`, criado em hPanel → Domínios → Subdomínios com **pasta personalizada
+  `public_html/crm-app`**. Assim o app é a mesma pasta que o GitHub atualiza; não há cópia separada para manter.
+  O SSL saiu na hora. O app também abre em `churrascariapampulha.com.br/crm-app/` (é a mesma pasta).
+- **`config.php`** (fora da `public_html`, em `domains/churrascariapampulha.com.br/`): ganhou `$SITE_URL` (endereço do site)
+  e `$CRM_APP_URL` (`https://crm.churrascariapampulha.com.br`). O app acha esse arquivo pelo candidato "duas pastas acima".
+- **Conferido no ar:** site e `area-reservas.php` respondem 200; `crm.php` do site redireciona para o subdomínio; no
+  subdomínio o login abre, `manifest.json` e `service-worker.js` respondem e `lib/`, `conexao.php` (404) e `webhook-meta.php`
+  sem token (403) ficam fechados; o login com o usuário desenvolvedor entrou e Conversas e Relatórios abriram com os dados reais.
+- **DNS:** logo depois de criado, o subdomínio já respondia no DNS do Google, mas o DNS do provedor de internet local ainda
+  dizia "não existe" (cache). Isso se resolve sozinho em até algumas horas.
+- **Falta (depende da Meta):** Cron Job e webhook apontando para `public_html/crm-app/` (`crm-cron.php` e
+  `https://crm.churrascariapampulha.com.br/webhook-meta.php`), e religar o sino de avisos no app.
+
+### Como publicar na Hostinger (manual, se a implantação automática for desligada)
 1. No hPanel, vá em **Domínios → Subdomínios** e crie o `crm` (fica `crm.SEU-DOMINIO`). Anote a pasta que a Hostinger criar.
 2. Pelo Gerenciador de Arquivos, envie **o conteúdo** da pasta `crm-app/` para essa pasta, incluindo o `.htaccess`, `lib/`,
    `icons/` e `logs/`. A pasta `ferramentas/` não precisa subir.
