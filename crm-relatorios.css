@@ -86,15 +86,25 @@
 .crm-rel-leg--respostas::before { background: var(--secondary-color); }
 .crm-rel-leg--vendas::before { background: #2e9b4a; border-radius: 50%; }
 .crm-rel-grafico-rolagem { overflow-x: auto; }
-.crm-rel-grafico { display: block; width: 100%; height: 210px; }
-.crm-rel-barra--recebidas { fill: #d9b8a8; }
-.crm-rel-barra--respostas { fill: var(--secondary-color); }
-.crm-rel-grafico g:hover .crm-rel-barra--recebidas { fill: #c79a85; }
-.crm-rel-grafico g:hover .crm-rel-barra--respostas { fill: var(--primary-color); }
-.crm-rel-ponto-venda { fill: #2e9b4a; }
-.crm-rel-eixo { stroke: #ddd; stroke-width: 1; }
-.crm-rel-rotulo-x { font-size: 9px; fill: #777; text-anchor: middle; }
-.crm-rel-rotulo-x--fraco { fill: #aaa; }
+/* Barras em HTML (antes era SVG esticado com preserveAspectRatio="none", que deformava as datas). */
+.crm-rel-grafico { position: relative; display: flex; padding: 14px 0 0 34px; }
+.crm-rel-escala { position: absolute; left: 0; right: 0; top: 14px; height: 160px; pointer-events: none; }
+.crm-rel-escala span { position: absolute; left: 0; width: 100%; transform: translateY(50%); font-size: 0.7rem; color: #999; line-height: 1; }
+.crm-rel-escala span::after { content: ""; position: absolute; left: 32px; right: 0; top: 50%; border-top: 1px dashed #eee; }
+.crm-rel-escala-base::after { border-top: 1px solid #ddd; }
+.crm-rel-colunas { position: relative; flex: 1; display: flex; min-width: 0; }
+.crm-rel-dia { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; border-radius: 6px; cursor: default; }
+.crm-rel-dia:hover { background: rgba(0, 0, 0, 0.035); }
+.crm-rel-dia-barras { position: relative; width: 100%; height: 160px; display: flex; align-items: flex-end; justify-content: center; gap: 3px; padding: 0 2px; }
+.crm-rel-barra { display: block; flex: 0 1 18px; min-width: 3px; border-radius: 3px 3px 0 0; }
+.crm-rel-barra:not(.crm-rel-barra--zero) { min-height: 2px; }
+.crm-rel-barra--recebidas { background: #d9b8a8; }
+.crm-rel-barra--respostas { background: var(--secondary-color); }
+.crm-rel-dia:hover .crm-rel-barra--recebidas { background: #c79a85; }
+.crm-rel-dia:hover .crm-rel-barra--respostas { background: var(--primary-color); }
+.crm-rel-ponto-venda { position: absolute; top: -10px; left: 50%; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; background: #2e9b4a; }
+.crm-rel-dia-rotulo { height: 34px; padding-top: 5px; font-size: 0.7rem; color: #777; text-align: center; line-height: 1.2; white-space: nowrap; }
+.crm-rel-dia-rotulo small { display: block; font-size: 0.65rem; color: #aaa; }
 
 /* ── Esperando agora ─────────────────────────────────────────────────────── */
 .crm-rel-espera { list-style: none; margin: 0; padding: 0; }
@@ -170,5 +180,5 @@
     .crm-rel-dias, .crm-rel-como { display: block; }
     .crm-rel-grade { grid-template-columns: 1fr; }
     .crm-rel-calor td { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
-    .crm-rel-grafico rect, .crm-rel-hora-barra, .crm-rel-mini-barra::after { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+    .crm-rel-barra, .crm-rel-ponto-venda, .crm-rel-hora-barra, .crm-rel-mini-barra::after { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 }

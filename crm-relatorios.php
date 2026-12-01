@@ -126,12 +126,9 @@ $v = fn (string $chave, bool $menorMelhor = false) => crmRelVariacao(
     $menorMelhor
 );
 
-// Gráfico por dia (SVG): barras de recebidas e respostas, com as vendas marcadas.
+// Gráfico por dia (HTML/CSS, sem esticar o texto): barras de recebidas e respostas, com as vendas marcadas.
 $dias = $relatorio['dias'];
 $maiorDia = max(1, ...array_map(fn ($d) => max($d['recebidas'], $d['respostas']), array_values($dias)));
-$larguraDia = 24;
-$alturaGrafico = 160;
-$larguraGrafico = max(1, count($dias)) * $larguraDia;
 $passoRotulo = max(1, (int) ceil(count($dias) / 16));
 
 // Mapa de calor: mensagens recebidas por dia da semana × hora.
@@ -157,7 +154,7 @@ $maiorEsperaHora = max(1, ...array_map(fn ($x) => (float) ($x ?? 0), $relatorio[
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CRM: relatórios - Churrascaria Pampulha</title>
     <link rel="stylesheet" href="style.css?v=20261201-15">
-    <link rel="stylesheet" href="crm-relatorios.css?v=20261201-2">
+    <link rel="stylesheet" href="crm-relatorios.css?v=20261201-3">
     <?php include __DIR__ . '/pwa-head.php'; ?>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
@@ -275,30 +272,33 @@ $maiorEsperaHora = max(1, ...array_map(fn ($x) => (float) ($x ?? 0), $relatorio[
                     <?php else: ?>
                         <div class="crm-rel-legenda"><span class="crm-rel-leg crm-rel-leg--recebidas">Recebidas</span><span class="crm-rel-leg crm-rel-leg--respostas">Respostas</span><span class="crm-rel-leg crm-rel-leg--vendas">Dia com venda</span></div>
                         <div class="crm-rel-grafico-rolagem">
-                            <svg class="crm-rel-grafico" viewBox="0 0 <?= $larguraGrafico ?> <?= $alturaGrafico + 34 ?>" preserveAspectRatio="none" role="img" aria-label="Mensagens recebidas e respostas por dia" style="min-width: <?= min(1200, count($dias) * 14) ?>px">
-                                <line x1="0" y1="<?= $alturaGrafico ?>" x2="<?= $larguraGrafico ?>" y2="<?= $alturaGrafico ?>" class="crm-rel-eixo"/>
-                                <?php $i = 0; foreach ($dias as $dia => $d): ?>
-                                    <?php
-                                    $x = $i * $larguraDia;
-                                    $hRec = $d['recebidas'] / $maiorDia * ($alturaGrafico - 14);
-                                    $hResp = $d['respostas'] / $maiorDia * ($alturaGrafico - 14);
-                                    $titulo = date('d/m', strtotime($dia)) . ': ' . $d['recebidas'] . ' recebida(s), ' . $d['respostas'] . ' resposta(s), ' . $d['atendidos'] . ' contato(s) atendido(s)'
-                                        . ($d['espera_media'] !== null ? ', resposta média ' . crmRelDuracao($d['espera_media']) : '') . ($d['vendas'] > 0 ? ', ' . $d['vendas'] . ' venda(s) (' . crmRelDinheiro($d['valor']) . ')' : '');
-                                    ?>
-                                    <g><title><?= e($titulo) ?></title>
-                                        <rect x="<?= $x + 3 ?>" y="<?= round($alturaGrafico - $hRec, 1) ?>" width="8" height="<?= round($hRec, 1) ?>" class="crm-rel-barra--recebidas" rx="2"/>
-                                        <rect x="<?= $x + 12 ?>" y="<?= round($alturaGrafico - $hResp, 1) ?>" width="8" height="<?= round($hResp, 1) ?>" class="crm-rel-barra--respostas" rx="2"/>
-                                        <?php if ($d['vendas'] > 0): ?><circle cx="<?= $x + 12 ?>" cy="6" r="4" class="crm-rel-ponto-venda"/><?php endif; ?>
-                                        <rect x="<?= $x ?>" y="0" width="<?= $larguraDia ?>" height="<?= $alturaGrafico + 34 ?>" fill="transparent"/>
-                                    </g>
-                                    <?php if ($i % $passoRotulo === 0): ?>
-                                        <text x="<?= $x + 12 ?>" y="<?= $alturaGrafico + 14 ?>" class="crm-rel-rotulo-x"><?= e(date('d/m', strtotime($dia))) ?></text>
-                                        <text x="<?= $x + 12 ?>" y="<?= $alturaGrafico + 28 ?>" class="crm-rel-rotulo-x crm-rel-rotulo-x--fraco"><?= e($nomesSemana[(int) date('w', strtotime($dia))]) ?></text>
-                                    <?php endif; ?>
-                                <?php $i++; endforeach; ?>
-                            </svg>
+                            <div class="crm-rel-grafico" role="img" aria-label="Mensagens recebidas e respostas por dia" style="min-width: <?= min(1200, count($dias) * 16 + 40) ?>px">
+                                <div class="crm-rel-escala" aria-hidden="true">
+                                    <span style="bottom: 100%"><?= crmRelNumero($maiorDia) ?></span>
+                                    <?php if ($maiorDia >= 2): ?><span style="bottom: 50%"><?= crmRelNumero($maiorDia / 2, $maiorDia % 2 ? 1 : 0) ?></span><?php endif; ?>
+                                    <span class="crm-rel-escala-base" style="bottom: 0">0</span>
+                                </div>
+                                <div class="crm-rel-colunas">
+                                    <?php $i = 0; foreach ($dias as $dia => $d): ?>
+                                        <?php
+                                        $titulo = date('d/m', strtotime($dia)) . ': ' . $d['recebidas'] . ' recebida(s), ' . $d['respostas'] . ' resposta(s), ' . $d['atendidos'] . ' contato(s) atendido(s)'
+                                            . ($d['espera_media'] !== null ? ', resposta média ' . crmRelDuracao($d['espera_media']) : '') . ($d['vendas'] > 0 ? ', ' . $d['vendas'] . ' venda(s) (' . crmRelDinheiro($d['valor']) . ')' : '');
+                                        $pRec = round($d['recebidas'] / $maiorDia * 100, 1);
+                                        $pResp = round($d['respostas'] / $maiorDia * 100, 1);
+                                        ?>
+                                        <div class="crm-rel-dia" title="<?= e($titulo) ?>">
+                                            <div class="crm-rel-dia-barras">
+                                                <?php if ($d['vendas'] > 0): ?><span class="crm-rel-ponto-venda"></span><?php endif; ?>
+                                                <i class="crm-rel-barra crm-rel-barra--recebidas<?= $d['recebidas'] > 0 ? '' : ' crm-rel-barra--zero' ?>" style="height: <?= $pRec ?>%"></i>
+                                                <i class="crm-rel-barra crm-rel-barra--respostas<?= $d['respostas'] > 0 ? '' : ' crm-rel-barra--zero' ?>" style="height: <?= $pResp ?>%"></i>
+                                            </div>
+                                            <div class="crm-rel-dia-rotulo"><?php if ($i % $passoRotulo === 0): ?><?= e(date('d/m', strtotime($dia))) ?><small><?= e($nomesSemana[(int) date('w', strtotime($dia))]) ?></small><?php endif; ?></div>
+                                        </div>
+                                    <?php $i++; endforeach; ?>
+                                </div>
+                            </div>
                         </div>
-                        <p class="crm-ajuda">Passe o mouse num dia para ver os números. Maior dia: <?= crmRelNumero($maiorDia) ?> mensagens.</p>
+                        <p class="crm-ajuda">Passe o mouse num dia para ver os números. Maior dia: <?= crmRelNumero($maiorDia) ?> <?= $maiorDia == 1 ? 'mensagem' : 'mensagens' ?>.</p>
                     <?php endif; ?>
                 </div>
 

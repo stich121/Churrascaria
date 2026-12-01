@@ -1089,6 +1089,13 @@ Nova tela **CRM > Relatórios** (`crm-relatorios.php`, só o desenvolvedor, como
 - **Alterados:** `crm.php` (bloco Resultado, ações `registrar_venda`/`excluir_venda`, atividades, venda automática da reserva, cartão do painel), `lib/Crm.php` (versão 5 do banco, tabelas novas), `lib/CrmTela.php` (item "Relatórios" no menu do CRM) e `schema.sql`.
 - O CSS novo ficou em arquivo próprio, então o `style.css` e as outras páginas não mudaram.
 
+### Correção do gráfico "Mensagens por dia" (01/12/2026)
+- **Problema:** o gráfico era um SVG com `preserveAspectRatio="none"`. Ele esticava o desenho inteiro para a largura do cartão, então as datas e os dias da semana saíam deformados (muito largos e achatados) e, com poucos dias no período, as barras ficavam enormes. O texto também dizia "Maior dia: 1 mensagens".
+- **Correção:** o gráfico agora é feito em HTML/CSS (`.crm-rel-colunas` / `.crm-rel-dia` em `crm-relatorios.css`). Cada dia é uma coluna flexível, as barras têm no máximo 18px de largura e a altura é a porcentagem do maior dia. Os rótulos são texto normal e não deformam. Ganhou também uma escala à esquerda (0, metade e o máximo) com linhas-guia. O dia sob o mouse fica destacado e o título mostra os números, como antes. "mensagem" fica no singular quando o maior dia tem 1.
+- Em períodos longos (90 dias) o gráfico continua com largura mínima e rolagem lateral, e os rótulos aparecem a cada N dias.
+- Testado numa página de teste com o trecho real do `crm-relatorios.php` e o CSS de verdade, com 7 dias (só 1 mensagem) e 30 dias com dados aleatórios.
+- Arquivos: `crm-relatorios.php` e `crm-relatorios.css` (versão do CSS trocada para `?v=20261201-3`).
+
 ## 🧭 CRM 01/12/2026: navegação revista (itens 6 a 12 da revisão)
 
 ### Menu de cima
