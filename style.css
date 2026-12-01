@@ -5587,3 +5587,84 @@ button.crm-reacao:focus-visible { background: #fde6dc; }
 .crm-emojis-amostra { font-size: 1.4rem; }
 .crm-emojis-nome { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (prefers-reduced-motion: reduce) { .crm-reacao-opcao, .crm-reagir { transition: none; } }
+
+/* ===== CRM: navegação revista (01/12/2026) =====
+   Abas da lista em grade (3 por linha na lista estreita, 6 numa linha quando cabe), com contador também
+   em Abertas e Minhas; conversa aberta fora do filtro; botão Início; Ajustes do CRM em abas. */
+.crm-coluna-lista { container-type: inline-size; container-name: crm-lista; }
+.crm-abas {
+    display: grid;
+    /* Colunas do tamanho do texto, espalhadas: "Aguardando 7" não é cortada na lista estreita */
+    grid-template-columns: repeat(3, auto);
+    justify-content: space-between;
+    gap: 0;
+    padding: 0 6px;
+}
+@container crm-lista (min-width: 620px) {
+    .crm-abas { grid-template-columns: repeat(6, auto); }
+}
+.crm-aba {
+    justify-content: center;
+    gap: 0.25rem;
+    padding: 0.5rem 0.15rem;
+    min-width: 0;
+    font-size: 0.8rem;
+}
+@container crm-lista (max-width: 300px) {
+    .crm-aba { font-size: 0.7rem; gap: 0.12rem; padding: 0.5rem 0.05rem; }
+    .crm-aba .crm-aba-contador { min-width: 1.1rem; padding: 0 0.25rem; font-size: 0.64rem; }
+}
+@container crm-lista (max-width: 260px) {
+    .crm-aba { font-size: 0.66rem; }
+}
+.crm-aba-contador--neutro { background: #ece6e3; color: #5b4a44; }
+.crm-aba.is-ativa .crm-aba-contador--neutro { background: var(--primary-color); color: #fff; }
+.painel-reservas--casarao .crm-aba.is-ativa .crm-aba-contador--neutro { background: #1b5e20; }
+
+.crm-item--fora { background: #f6f7f9; box-shadow: inset 3px 0 0 #8a94a6; }
+.crm-selo--fora { background: #e7ebf1; color: #3e4a5c; }
+
+.crm-botao-inicio {
+    background: #fff;
+    color: var(--secondary-color);
+    border: 1px solid #e3d9d4;
+}
+.crm-botao-inicio:hover { background: #fbefe9; }
+.crm-botao-inicio.is-ativo { background: #fbefe9; border-color: var(--primary-color); color: var(--primary-color); }
+.painel-reservas--casarao .crm-botao-inicio.is-ativo { border-color: #1b5e20; color: #1b5e20; background: #eaf4ea; }
+
+/* Ajustes do CRM: o sumário vira abas (o script esconde as outras seções) */
+.crm-ajustes-com-abas .crm-sumario--abas {
+    position: sticky;
+    top: 70px;
+    z-index: 6;
+    padding: 6px;
+    background: #f6efeb;
+    border-radius: 999px;
+    width: fit-content;
+    max-width: 100%;
+}
+.crm-sumario--abas a { display: inline-flex; align-items: center; gap: 0.35rem; }
+.crm-sumario--abas a.is-ativa { background: var(--primary-color); color: #fff; }
+.painel-reservas--casarao .crm-sumario--abas a.is-ativa { background: #1b5e20; }
+.crm-ajustes-com-abas .crm-config > .reserva-form-card[hidden] { display: none; }
+
+.crm-salvar-fixo {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 12px;
+    margin: 12px -4px 0;
+    padding: 10px 4px;
+    background: #fff;
+    border-top: 1px solid #eee;
+    box-shadow: 0 -6px 12px -10px rgba(0, 0, 0, 0.25);
+}
+.crm-salvar-aviso { font-size: 0.85rem; font-weight: 700; color: #8a4f00; }
+.crm-salvar-aviso[hidden] { display: none; }
+@media (max-width: 768px) {
+    .crm-ajustes-com-abas .crm-sumario--abas { border-radius: 14px; }
+}

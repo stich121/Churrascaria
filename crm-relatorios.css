@@ -1,0 +1,174 @@
+/* Relatórios do CRM (crm-relatorios.php) e bloco "Resultado da conversa" na ficha (crm.php).
+   Arquivo à parte para não trocar a versão do style.css em todas as páginas. */
+
+/* ── Filtros ─────────────────────────────────────────────────────────────── */
+.crm-rel-filtros { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 14px; }
+.crm-config .crm-rel-filtros.reserva-form-card { padding: 1rem 1.2rem; margin-bottom: 0.8rem; }
+.crm-rel-campo { display: flex; flex-direction: column; gap: 4px; font-size: 0.8rem; font-weight: 600; color: var(--text-light); }
+.crm-rel-campo[hidden] { display: none; }
+.crm-rel-campo select,
+.crm-rel-campo input,
+.crm-venda-campo select,
+.crm-venda-campo input {
+    width: 100%;
+    min-width: 150px;
+    padding: 0.5rem 0.7rem;
+    border: 2px solid #e5e5e5;
+    border-radius: 9px;
+    font: inherit;
+    font-size: 0.9rem;
+    font-weight: 400;
+    color: var(--text-dark);
+    background: #fafafa;
+}
+.crm-rel-campo select:focus, .crm-rel-campo input:focus,
+.crm-venda-campo select:focus, .crm-venda-campo input:focus { outline: none; border-color: var(--primary-color); background: #fff; }
+.crm-rel-acoes { display: flex; gap: 8px; margin-left: auto; align-items: flex-end; }
+.crm-rel-exportar { position: relative; }
+.crm-rel-exportar summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 0.4rem; }
+.crm-rel-exportar summary::-webkit-details-marker { display: none; }
+.crm-rel-exportar-menu {
+    position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; min-width: 240px;
+    display: flex; flex-direction: column; padding: 6px; border-radius: 12px; background: #fff;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.08), var(--shadow-md);
+}
+.crm-rel-exportar-menu a { padding: 0.55rem 0.7rem; border-radius: 8px; color: var(--text-dark); text-decoration: none; font-size: 0.88rem; }
+.crm-rel-exportar-menu a:hover, .crm-rel-exportar-menu a:focus-visible { background: #faf6f4; color: var(--secondary-color); }
+.crm-rel-exportar-menu i { width: 1.2em; color: var(--secondary-color); }
+.crm-rel-resumo { margin: 0 0 6px; }
+
+/* ── Cartões ─────────────────────────────────────────────────────────────── */
+.painel-reservas .crm-rel-titulo {
+    display: flex; align-items: center; gap: 0.45rem; margin: 18px 0 8px; text-align: left;
+    font-size: 0.95rem; color: var(--secondary-color); text-transform: uppercase; letter-spacing: 0.03em;
+}
+.crm-rel-cartoes { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.crm-rel-cartao {
+    display: grid; grid-template-columns: 1fr auto; grid-template-areas: "rotulo rotulo" "valor variacao" "detalhe detalhe";
+    align-items: baseline; gap: 4px 8px; padding: 14px 16px; border-radius: 14px; background: #fff;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.06), var(--shadow-sm);
+}
+.crm-rel-cartao-rotulo { grid-area: rotulo; font-size: 0.8rem; font-weight: 600; color: var(--text-light); }
+.crm-rel-cartao-rotulo i { color: var(--secondary-color); width: 1.1em; }
+.crm-rel-cartao strong { grid-area: valor; font-size: 1.65rem; line-height: 1.1; font-variant-numeric: tabular-nums; color: var(--text-dark); }
+.crm-rel-cartao-detalhe { grid-area: detalhe; font-size: 0.78rem; color: var(--text-light); line-height: 1.4; }
+.crm-rel-cartao--destaque { background: #f3faf4; box-shadow: 0 0 0 1px #cfe8d4; }
+.crm-rel-variacao { grid-area: variacao; font-size: 0.75rem; font-weight: 700; padding: 1px 7px; border-radius: 999px; white-space: nowrap; }
+.crm-rel-variacao--melhor { background: #e3f3e6; color: #1f6a2c; }
+.crm-rel-variacao--pior { background: #fdecec; color: #9b1c1c; }
+.crm-rel-variacao--igual { background: #efefef; color: #555; }
+.crm-rel-alerta { color: #9b1c1c; font-weight: 700; }
+
+/* ── Blocos ──────────────────────────────────────────────────────────────── */
+.crm-rel-grade { display: grid; grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); gap: 0 1.5rem; margin-top: 1.5rem; }
+.crm-rel-grade > .reserva-form-card { margin-bottom: 1.5rem; }
+.crm-rel-bloco + .crm-rel-bloco, .crm-rel-cartoes + .crm-rel-bloco { margin-top: 0; }
+.crm-config .crm-rel-bloco h4 { margin-top: 0; }
+.crm-rel-subtitulo { margin: 14px 0 6px; font-size: 0.85rem; color: var(--text-dark); }
+.crm-rel-num { text-align: right !important; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.crm-rel-tabela th { white-space: nowrap; }
+.crm-rel-tabela thead th[title] { cursor: help; text-decoration: underline dotted rgba(0, 0, 0, 0.25); text-underline-offset: 3px; }
+.crm-rel-tabela td a { color: var(--secondary-color); font-weight: 600; }
+.crm-rel-tabela small { color: var(--text-light); }
+.crm-rel-linha-fraca td { color: var(--text-light); }
+.crm-rel-dias summary, .crm-rel-como summary { cursor: pointer; list-style: none; }
+.crm-rel-dias summary::-webkit-details-marker, .crm-rel-como summary::-webkit-details-marker { display: none; }
+.crm-rel-dias summary h4, .crm-rel-como summary h4 { margin: 0; }
+.crm-rel-dias summary h4::after, .crm-rel-como summary h4::after { content: "▸"; margin-left: auto; color: var(--text-light); }
+.crm-rel-dias[open] summary h4::after, .crm-rel-como[open] summary h4::after { content: "▾"; }
+.crm-rel-como ul { margin: 10px 0 0; padding-left: 1.2rem; font-size: 0.88rem; line-height: 1.55; color: var(--text-dark); }
+.crm-rel-como li { margin-bottom: 6px; }
+
+/* ── Gráfico por dia ─────────────────────────────────────────────────────── */
+.crm-rel-legenda { display: flex; gap: 14px; flex-wrap: wrap; font-size: 0.8rem; color: var(--text-light); margin-bottom: 6px; }
+.crm-rel-leg::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+.crm-rel-leg--recebidas::before { background: #d9b8a8; }
+.crm-rel-leg--respostas::before { background: var(--secondary-color); }
+.crm-rel-leg--vendas::before { background: #2e9b4a; border-radius: 50%; }
+.crm-rel-grafico-rolagem { overflow-x: auto; }
+.crm-rel-grafico { display: block; width: 100%; height: 210px; }
+.crm-rel-barra--recebidas { fill: #d9b8a8; }
+.crm-rel-barra--respostas { fill: var(--secondary-color); }
+.crm-rel-grafico g:hover .crm-rel-barra--recebidas { fill: #c79a85; }
+.crm-rel-grafico g:hover .crm-rel-barra--respostas { fill: var(--primary-color); }
+.crm-rel-ponto-venda { fill: #2e9b4a; }
+.crm-rel-eixo { stroke: #ddd; stroke-width: 1; }
+.crm-rel-rotulo-x { font-size: 9px; fill: #777; text-anchor: middle; }
+.crm-rel-rotulo-x--fraco { fill: #aaa; }
+
+/* ── Esperando agora ─────────────────────────────────────────────────────── */
+.crm-rel-espera { list-style: none; margin: 0; padding: 0; }
+.crm-rel-espera a { display: flex; align-items: center; gap: 8px; padding: 8px 4px; border-bottom: 1px solid #f0f0f0; color: var(--text-dark); text-decoration: none; }
+.crm-rel-espera a:hover { background: #faf6f4; }
+.crm-rel-espera-nome { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.crm-rel-espera-nome small { font-weight: 400; color: var(--text-light); }
+
+/* ── Mapa de calor e espera por hora ─────────────────────────────────────── */
+.crm-rel-calor { border-collapse: separate; border-spacing: 3px; font-size: 0.72rem; }
+.crm-rel-calor th { font-weight: 600; color: var(--text-light); padding: 0 4px; text-align: center; }
+.crm-rel-calor tbody th { text-align: left; }
+.crm-rel-calor td {
+    min-width: 30px; height: 26px; text-align: center; border-radius: 5px; font-variant-numeric: tabular-nums;
+    background: rgba(196, 30, 58, calc(0.05 + var(--calor) * 0.85));
+    color: #fff;
+}
+.crm-rel-calor td:empty { background: #f6f3f2; }
+.crm-rel-horas { display: flex; align-items: flex-end; gap: 3px; height: 90px; padding-top: 4px; }
+.crm-rel-hora { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 3px; }
+.crm-rel-hora-barra { width: 100%; height: var(--valor); border-radius: 4px 4px 0 0; background: #6aa77a; }
+.crm-rel-hora-barra.is-lenta { background: var(--primary-color); }
+.crm-rel-hora-rotulo { font-size: 0.65rem; color: var(--text-light); }
+
+/* ── Mini barras (tabela e listas) ───────────────────────────────────────── */
+.crm-rel-mini-barra { display: inline-block; width: 44px; height: 6px; margin-right: 6px; border-radius: 3px; background: #f0e8e5; vertical-align: middle; position: relative; overflow: hidden; }
+.crm-rel-mini-barra::after { content: ""; position: absolute; inset: 0 auto 0 0; width: var(--valor); background: var(--secondary-color); border-radius: 3px; }
+.crm-rel-mini-barra--perda::after { background: #b94a4a; }
+.crm-rel-lista-barras { list-style: none; margin: 0; padding: 0; font-size: 0.85rem; }
+.crm-rel-lista-barras li { display: grid; grid-template-columns: minmax(0, 1fr) 70px auto auto; align-items: center; gap: 8px; padding: 4px 0; }
+.crm-rel-lista-barras li > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.crm-rel-lista-barras .crm-rel-mini-barra { width: 70px; margin: 0; }
+.crm-rel-lista-barras small { color: var(--text-light); white-space: nowrap; }
+
+/* ── Ficha da conversa: Resultado da conversa ────────────────────────────── */
+.crm-vendas-lista { list-style: none; margin: 0 0 8px; padding: 0; }
+.crm-venda { display: flex; align-items: flex-start; gap: 6px; padding: 7px 0; border-bottom: 1px dashed #eee; }
+.crm-venda-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 0.85rem; }
+.crm-venda-info strong { font-weight: 600; }
+.crm-venda-info > span { font-size: 0.78rem; color: var(--text-light); }
+.crm-venda--cancelada .crm-venda-info strong { text-decoration: line-through; text-decoration-color: rgba(0, 0, 0, 0.3); }
+.crm-venda-apagar { border: 0; background: none; color: #aaa; padding: 4px 6px; border-radius: 6px; cursor: pointer; }
+.crm-venda-apagar:hover, .crm-venda-apagar:focus-visible { color: #9b1c1c; background: #fdecec; }
+.crm-venda-detalhe { margin-top: 6px; }
+.crm-venda-detalhe summary { cursor: pointer; font-size: 0.86rem; font-weight: 600; color: var(--secondary-color); padding: 3px 0; }
+.crm-venda-detalhe summary i { width: 1.1em; }
+.crm-venda-campo { display: flex; flex-direction: column; gap: 3px; font-size: 0.78rem; font-weight: 600; color: var(--text-light); }
+.crm-venda-campo select, .crm-venda-campo input { min-width: 0; }
+.crm-venda-duplo { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+@media (max-width: 900px) {
+    .crm-rel-grade { grid-template-columns: minmax(0, 1fr); }
+    .crm-rel-acoes { margin-left: 0; }
+}
+@media (max-width: 520px) {
+    .crm-rel-cartoes { grid-template-columns: 1fr 1fr; }
+    .crm-rel-cartao { padding: 12px; }
+    .crm-rel-cartao strong { font-size: 1.3rem; }
+    .crm-rel-campo { flex: 1 1 140px; }
+    .crm-rel-campo select, .crm-rel-campo input { min-width: 0; }
+    .crm-rel-horas { gap: 1px; }
+    .crm-rel-hora:nth-child(even) .crm-rel-hora-rotulo { visibility: hidden; }
+    .crm-rel-hora-rotulo { font-size: 0.58rem; }
+}
+
+.pagina-crm-relatorios .fab-nova-reserva { display: none; }
+
+@media print {
+    .pagina-crm-relatorios .navbar, .pagina-crm-relatorios .crm-topo, .crm-rel-acoes, .crm-rel-aplicar,
+    .pagina-crm-relatorios .crm-faixa { display: none !important; }
+    .crm-rel-filtros select, .crm-rel-filtros input { border: 0; background: none; padding: 0; appearance: none; }
+    .crm-rel-cartao, .reserva-form-card { box-shadow: 0 0 0 1px #ddd !important; break-inside: avoid; }
+    .crm-rel-dias, .crm-rel-como { display: block; }
+    .crm-rel-grade { grid-template-columns: 1fr; }
+    .crm-rel-calor td { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+    .crm-rel-grafico rect, .crm-rel-hora-barra, .crm-rel-mini-barra::after { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+}

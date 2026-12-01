@@ -1008,3 +1008,122 @@ Banco MariaDB temporário (XAMPP, porta separada) e `php -S` local, com reservas
 
 ### Arquivos alterados
 `crm.php`, `crm-envios.php`, `crm-configuracoes.php`, `historico.php`, `mesas.php`, `lib/Crm.php`, `style.css` e, só pela versão nova do CSS (`20261201-14`): `area-reservas.php`, `clientes.php`, `dashboard.php`, `funcionarios.php`, `logs.php`, `painel-reservas.php`, `tipos-reserva.php` e `trocar-senha.php`. O banco se atualiza sozinho (versão 4 do CRM, só preenche sugestões).
+
+## 📊 CRM 01/12/2026: relatórios de atendimento e vendas
+
+Nova tela **CRM > Relatórios** (`crm-relatorios.php`, só o desenvolvedor, como o resto do CRM). Tudo é calculado a partir das mensagens já gravadas, sem tabela de resumo. As conversas de antes desta mudança também entram.
+
+### Filtros
+- **Período:** hoje, ontem, últimos 7 dias, últimos 30 dias, este mês, mês passado ou datas escolhidas (até 400 dias).
+- **Canal** (WhatsApp, Messenger, Instagram) e **atendente**. Clicar num nome da tabela "Por atendente" também filtra por essa pessoa.
+- A **casa escolhida no topo** vale para as vendas e para as reservas. As conversas continuam sendo das duas casas.
+- Cada cartão mostra a **variação contra o período anterior** do mesmo tamanho. Verde quer dizer que melhorou: para tempo de resposta, cair é bom.
+
+### O que a tela mostra
+- **Volume:** mensagens recebidas (quantas fora do horário e quantas com foto, áudio ou arquivo), respostas da equipe (média por dia, quantas automáticas e quantas em envios em lote), contatos que escreveram (quantos novos), contatos atendidos, atendimentos e atendimentos sem resposta.
+- **Tempo de atendimento:**
+  - 1ª resposta média e mediana;
+  - demora média para responder;
+  - % de respostas em até 15 min e em até 5 min;
+  - conversas encerradas.
+- **Vendas:**
+  - vendas fechadas, valor vendido e ticket médio;
+  - conversão (vendas ÷ contatos atendidos);
+  - vendas perdidas, com o motivo mais comum;
+  - reservas de quem conversou;
+  - custo estimado da Meta no período.
+- **Gráfico por dia:** recebidas e respostas, com um ponto verde nos dias com venda. Passando o mouse aparecem os números do dia.
+- **Esperando resposta agora:** as conversas paradas há mais tempo, com link para cada uma.
+- **Por atendente:**
+  - mensagens, conversas e atendimentos (como atendente principal);
+  - 1ª resposta e demora média (com a mediana);
+  - % em até 15 min;
+  - **tempo ativo**, **duração média do atendimento** e encerradas;
+  - vendas, valor, conversão e perdidas.
+  - Inclui a linha "Fora do CRM (celular / caixa da Meta)" para respostas dadas fora do sistema.
+- **Horários de pico:** mapa de calor das mensagens recebidas por dia da semana × hora, com os 3 horários de mais movimento (bom para montar a escala). Embaixo, a demora média pela hora em que o cliente escreveu, com barra vermelha quando passa de 15 min.
+- **Por canal:** vendas por tipo, por casa e motivos das perdas.
+- **Vendas e perdas do período:** lista com link para a ficha da conversa.
+- **Tabela por dia** e **"Como os números são calculados"**, ambas recolhidas.
+- **Exportar** em CSV (separado por `;`, abre direto no Excel): por atendente, por dia, atendimentos (um por linha) e vendas/perdas. Texto que começa com `= + - @` ganha um apóstrofo na frente para o Excel não executar fórmula. Cada exportação fica registrada no log de auditoria.
+- **Imprimir:** a versão impressa esconde o menu e os botões.
+
+### Regras do cálculo (`lib/CrmRelatorios.php`)
+- **Resposta:** mensagem enviada por uma pessoa, pelo CRM ou pelo celular/caixa da Meta. Não contam as automáticas, os envios em lote (lembrete, parabéns, campanha, identificados por `crm_envios.mensagem_id`) e as que falharam.
+- **Demora:** vai da primeira mensagem do cliente ainda sem resposta até a resposta seguinte. O número principal conta **só o horário de atendimento** (CRM > Configurações), pela função `crmSegundosUteis()`. Por exemplo, quem escreve às 3h e recebe resposta às 11h05, com a casa abrindo às 11h, esperou 5 min. "Corrida" é o tempo de relógio.
+- **Atendimento:** começa quando o cliente escreve pela primeira vez ou depois de 12 h sem mensagem na conversa. O atendente principal é quem mais respondeu nele.
+- **Tempo ativo:** soma dos trechos de mensagens e notas da pessoa com menos de 10 min entre si. Cada trecho conta pelo menos 1 min. É uma estimativa.
+- **Reservas de quem conversou:** reservas criadas no período, em qualquer tela, por um telefone que escreveu ao CRM nos 7 dias anteriores.
+- O relatório lê também os 7 dias antes do período, só para achar a espera que já estava aberta no começo dele.
+
+### Registro de vendas na ficha da conversa
+- Novo bloco **"Resultado da conversa"** na ficha, antes das Etiquetas:
+  - **Registrar venda fechada:** tipo (Reserva, Evento/confraternização, Orçamento aprovado, Outra venda), valor (aceita `1.250,50`), pessoas, casa e descrição.
+  - **Marcar como perdida:** motivo (Preço, Sem vaga na data, Cliente parou de responder, Desistiu, Foi para outro lugar, Outro) e observação.
+  - Cada resultado tem a lixeira para apagar.
+  - Registrar ou apagar deixa um aviso na conversa.
+- **A reserva criada pelo CRM vira venda sozinha** (`crmVendaDaReserva`, uma vez por reserva):
+  - o valor que conta é o da reserva, quando preenchido;
+  - se a reserva for cancelada ou apagada depois, a venda aparece riscada e sai da conta.
+- **Assumir, Encerrar e Reabrir** agora ficam registrados em `crm_atividades`. Antes eram só um aviso de texto. Por isso as colunas "encerradas" e "assumidas" só contam a partir de 01/12/2026.
+- No painel do CRM (sem conversa aberta) há um cartão novo, **"respostas hoje"**, com os contatos atendidos e a 1ª resposta média do dia, que leva aos relatórios.
+
+### Banco (versão 5 do CRM, criada sozinha no primeiro acesso)
+- `crm_vendas`: guarda o resultado de cada conversa, venda ou perda, com tipo, valor, pessoas, motivo, casa, reserva ligada e quem registrou. A chave única em `reserva_id` impede contar a mesma reserva duas vezes.
+- `crm_atividades`: registra quem assumiu, encerrou ou reabriu cada conversa, e quando.
+- O `schema.sql` também foi atualizado.
+
+### Testes (01/12/2026)
+- Banco MariaDB temporário com 25 conversas, 214 mensagens, 3 atendentes, vendas, perdas e reservas dos últimos 12 dias, aberto no navegador com login de desenvolvedor:
+  - a tela abriu sem erro de PHP nem de JavaScript;
+  - os totais conferem com os dados (soma das vendas por pessoa = total);
+  - o filtro por atendente funcionou;
+  - as 4 exportações CSV saíram certas.
+- `crmSegundosUteis()`, com o horário de 11h às 23h: das 3h às 11h05 deu 5 min, e das 22h50 às 11h10 do dia seguinte deu 20 min.
+- Na ficha, testei venda registrada (valor `1.250,50` gravado como 1250.50), perda com motivo, apagar resultado, Encerrar gravando em `crm_atividades` e reserva criada pelo CRM virando venda automática.
+- Celular (390px): sem rolagem para o lado. As tabelas largas rolam dentro do próprio quadro.
+- **Não testado** com a Meta de verdade nem no banco da Hostinger.
+
+### Arquivos
+- **Novos:** `crm-relatorios.php`, `crm-relatorios.css` e `lib/CrmRelatorios.php`.
+- **Alterados:** `crm.php` (bloco Resultado, ações `registrar_venda`/`excluir_venda`, atividades, venda automática da reserva, cartão do painel), `lib/Crm.php` (versão 5 do banco, tabelas novas), `lib/CrmTela.php` (item "Relatórios" no menu do CRM) e `schema.sql`.
+- O CSS novo ficou em arquivo próprio, então o `style.css` e as outras páginas não mudaram.
+
+## 🧭 CRM 01/12/2026: navegação revista (itens 6 a 12 da revisão)
+
+### Menu de cima
+- **CRM fica marcado em todas as telas do CRM** (Conversas, Envios, Relatórios e Ajustes). Antes, em Envios e Configurações nenhum item aparecia como página atual. A regra está em `menu-funcionario.php` (`$itemAtualMenu`): qualquer página `crm-*.php` conta como "CRM".
+- **"CRM: configurações" virou "Ajustes do CRM"** e saiu do grupo "Configurações" do menu de cima. Agora só se chega a ela pela barra do próprio CRM (ícone de controles deslizantes), para não ser confundida com as configurações gerais. Os textos que levavam a ela ("em Configurações > Modelos" etc.) também foram trocados.
+
+### Lista de conversas (`crm.php`, `lib/CrmTela.php`, `crm.js`)
+- **Abas em grade:** 3 por linha (2 linhas) quando a lista é estreita e as 6 numa linha só quando a lista tem 620px ou mais. As colunas têm a largura do texto, então nenhuma aba é cortada nem fica sozinha numa segunda linha. Usa *container query* (`container-name: crm-lista`): depende da largura da lista, que é ajustável, e não da largura da tela.
+- **Contadores em Abertas e Minhas** (cinza, para não competir com os alertas de Aguardando e Não lidas, que são amarelos). Cada número conta o mesmo que a lista da aba mostra. "Minhas" inclui as encerradas que estão com você, como a lista. Os números se atualizam sozinhos com a lista (`crmContadores()` devolve `abertas` e `minhas` também no `?parcial=1`).
+- **Conversa aberta fora do filtro:** se você troca de aba e a conversa aberta não entra no filtro, ela continua no centro e aparece no topo da lista, com o fundo cinza e o selo "Aberta agora · fora deste filtro". Sai da lista quando você abre outra conversa ou volta ao Início.
+- **Botão "Início"** ao lado de "Nova conversa": volta ao painel do dia (reservas a confirmar, aniversariantes, cartões do dia) sem perder a aba, o canal e a busca. Fica destacado quando o painel está à vista. Atalho: **Alt + I** (também na lista de atalhos, tecla `?`).
+
+### Ajustes do CRM em abas (`crm-configuracoes.php`)
+- As seções (Conexão, Automações, Modelos, Custo, Etiquetas, Respostas rápidas e Simulador) viraram **abas**. Aparece uma seção por vez, e a barra de abas fica presa logo abaixo do menu do topo ao rolar. O script calcula a altura do menu, que muda com a largura da tela.
+- A aba é escolhida pelo `#` do endereço, então os avisos depois de salvar voltam para a aba certa, sem mudança no PHP. Um `#` de dentro de uma seção (ex.: `#modelo-12`, depois de salvar as variáveis de um modelo) abre a aba Modelos e rola até o modelo. Sem JavaScript, todas as seções aparecem, como antes.
+- **"Salvar automações" sempre visível:** o botão fica numa barra presa no rodapé da tela enquanto o formulário de Automações está à vista. Ao mudar qualquer campo, aparece "Alterações não salvas". Trocar de aba ou sair da página com alterações pendentes pede confirmação.
+
+### Selo "Desenvolvedor" e aviso de modo de teste
+- Agora só aparecem para o administrador do sistema (`crmVerAvisosTecnicos()` em `lib/Crm.php`, que hoje é o mesmo que `ehDesenvolvedorAutorizado()`). Isso vale para Conversas, Envios, Relatórios e Ajustes do CRM. Enquanto o CRM for só do desenvolvedor, nada muda na tela. Quando a equipe ganhar acesso, ela não verá esses avisos técnicos.
+
+### Testes (01/12/2026)
+- Os testes rodaram num banco MariaDB temporário com 25 conversas (3 encerradas, 5 com o desenvolvedor), num servidor PHP local e no navegador, logado como desenvolvedor.
+- **Abas:** medi listas de 240, 260, 300, 340, 600, 620 e 640px e nenhuma aba ficou cortada. Com 620px ou mais, as 6 ficam numa linha só; abaixo disso, ficam em 3×2. No celular (390px) também não houve corte.
+- **Contadores:** os números da página e os do `?parcial=1` bateram com a lista (Abertas 22, Minhas 5).
+- **Conversa fora do filtro e Início:** a conversa encerrada aberta na aba Abertas apareceu no topo da lista com o selo. Alt+I voltou ao painel mantendo a aba.
+- **Menu de cima:** "CRM" ficou marcado em Envios, Relatórios e Ajustes. Mesas continua marcando "Configurações", que não tem mais o item do CRM.
+- **Ajustes do CRM:**
+  - abrir com `#automacoes` mostra só essa seção, no topo da página;
+  - a aba Etiquetas troca a seção e o `#`;
+  - a barra de abas fica a 8px abaixo do menu;
+  - a barra de Salvar fica presa no rodapé, com o aviso de alterações não salvas;
+  - trocar de aba e sair da página com alteração pendente pediram confirmação.
+- Não houve erro de PHP no log do servidor nem erro de JavaScript no console.
+
+### Arquivos
+- **Alterados:** `crm.php`, `crm.js`, `crm-configuracoes.php`, `crm-envios.php`, `crm-relatorios.php`, `menu-funcionario.php`, `lib/Crm.php`, `lib/CrmTela.php`, `style.css`. Também mudaram só comentários: `crm-cron.php` e `lib/CrmAutomacao.php`.
+- **Versão nova do CSS** (`style.css?v=20261201-15`) em todas as páginas que o usam: `area-reservas.php`, `clientes.php`, `dashboard.php`, `funcionarios.php`, `historico.php`, `logs.php`, `mesas.php`, `painel-reservas.php`, `tipos-reserva.php` e `trocar-senha.php`, além das telas do CRM. O `crm.js` foi para `v=20261201-5`.
+- Sem mudança no banco.

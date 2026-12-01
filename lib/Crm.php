@@ -18,6 +18,7 @@ require_once __DIR__ . '/CrmReservas.php';
 require_once __DIR__ . '/CrmAutomacao.php';
 require_once __DIR__ . '/CrmEnvios.php';
 require_once __DIR__ . '/CrmMidia.php';
+require_once __DIR__ . '/CrmRelatorios.php';
 
 const CRM_FUSO = 'America/Sao_Paulo';
 const CRM_JANELA_SEGUNDOS = 86400;          // 24 horas
@@ -25,7 +26,7 @@ const CRM_HUMAN_AGENT_SEGUNDOS = 604800;    // 7 dias
 const CRM_LIMITE_TEXTO_WHATSAPP = 4096;
 const CRM_LIMITE_TEXTO_PAGINA = 2000;
 const CRM_LIMITE_CORPO_WEBHOOK = 2097152;   // 2 MB
-const CRM_VERSAO_BANCO = 4;                // suba ao mudar tabelas: crmGarantirTabelas() atualiza sozinho
+const CRM_VERSAO_BANCO = 5;                // suba ao mudar tabelas: crmGarantirTabelas() atualiza sozinho
 const CRM_AUTOR_AUTOMATICO = 'CRM (automático)';
 
 // Respostas rápidas e etiquetas sugeridas: entram sozinhas uma vez (versão 4 do banco) se as tabelas
@@ -123,6 +124,15 @@ function crmConfig(): array
             'AUTHENTICATION' => $numero('CRM_PRECO_AUTENTICACAO_USD', 0.0068),
         ],
     ];
+}
+
+/**
+ * Selo "Desenvolvedor" e avisos de modo de teste nas telas do CRM: só para o administrador do sistema
+ * (o desenvolvedor). Quando a equipe ganhar acesso, ela não vê esses avisos técnicos.
+ */
+function crmVerAvisosTecnicos(): bool
+{
+    return ehDesenvolvedorAutorizado();
 }
 
 function crmWhatsappConfigurado(): bool
@@ -560,6 +570,40 @@ function crmCriarTabelas(PDO $pdo): void
     // Versão 3 (01/12/2026): reações com emoji (do cliente e da equipe) em cada mensagem.
     crmGarantirColuna($pdo, 'crm_mensagens', 'reacao_cliente', 'VARCHAR(64) NULL');
     crmGarantirColuna($pdo, 'crm_mensagens', 'reacao_equipe', 'VARCHAR(64) NULL');
+
+    // Versão 5 (01/12/2026): relatórios. Resultado das conversas (venda/perda) e quem assumiu/encerrou.
+    $pdo->exec("CREATE TABLE IF NOT EXISTS crm_vendas (
+        id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        conversa_id INT UNSIGNED NOT NULL,
+        resultado VARCHAR(10) NOT NULL DEFAULT 'ganha',
+        tipo VARCHAR(20) NULL,
+        descricao VARCHAR(200) NULL,
+        valor DECIMAL(10,2) NOT NULL DEFAULT 0,
+        pessoas SMALLINT UNSIGNED NULL,
+        motivo VARCHAR(20) NULL,
+        churrascaria VARCHAR(60) NULL,
+        reserva_id INT UNSIGNED NULL,
+        automatica TINYINT(1) NOT NULL DEFAULT 0,
+        funcionario_id INT UNSIGNED NULL,
+        funcionario_nome VARCHAR(100) NULL,
+        criado_em DATETIME NOT NULL,
+        UNIQUE KEY uq_crm_venda_reserva (reserva_id),
+        KEY idx_crm_venda_criado (criado_em),
+        KEY idx_crm_venda_conversa (conversa_id),
+        CONSTRAINT fk_crm_venda_conversa FOREIGN KEY (conversa_id) REFERENCES crm_conversas(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS crm_atividades (
+        id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        conversa_id INT UNSIGNED NOT NULL,
+        tipo VARCHAR(20) NOT NULL,
+        funcionario_id INT UNSIGNED NULL,
+        funcionario_nome VARCHAR(100) NULL,
+        criado_em DATETIME NOT NULL,
+        KEY idx_crm_atividade_criado (criado_em),
+        KEY idx_crm_atividade_conversa (conversa_id),
+        CONSTRAINT fk_crm_atividade_conversa FOREIGN KEY (conversa_id) REFERENCES crm_conversas(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 
     // Conversas da versão 1: a última resposta da equipe sai das mensagens já gravadas.
     $pdo->exec(

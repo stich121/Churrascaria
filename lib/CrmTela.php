@@ -114,13 +114,17 @@ function crmTelaLista(array $conversas, array $etiquetasPorConversa, ?int $selec
     foreach ($conversas as $conversa) {
         $id = (int) $conversa['id'];
         $aguardando = crmConversaAguardando($conversa);
-        $classes = 'crm-item' . ($id === $selecionada ? ' is-atual' : '') . ((int) $conversa['nao_lidas'] > 0 ? ' crm-item--nao-lida' : '');
+        $classes = 'crm-item' . ($id === $selecionada ? ' is-atual' : '') . (!empty($conversa['fora_do_filtro']) ? ' crm-item--fora' : '') . ((int) $conversa['nao_lidas'] > 0 ? ' crm-item--nao-lida' : '');
         $html .= '<li><a class="' . $classes . '" data-conversa="' . $id . '" href="' . e(crmUrl($filtros, ['c' => $id])) . '"' . ($id === $selecionada ? ' aria-current="true"' : '') . '>';
         $html .= '<span class="crm-item-topo">' . crmSeloCanal($conversa['canal'], false)
             . '<strong class="crm-item-nome">' . e(crmNomeConversa($conversa)) . '</strong>'
             . '<span class="crm-item-hora">' . e(crmFormatarDataHora($conversa['ultima_msg_em'], true)) . '</span></span>';
         $html .= '<span class="crm-item-previa">' . e($conversa['ultima_msg_previa'] !== '' ? $conversa['ultima_msg_previa'] : '---') . '</span>';
         $html .= '<span class="crm-item-selos">';
+        if (!empty($conversa['fora_do_filtro'])) {
+            $html .= '<span class="crm-selo crm-selo--fora" title="Esta conversa está aberta, mas não entra no filtro escolhido. Ela sai da lista quando você abrir outra ou voltar ao Início.">'
+                . '<i class="fa-solid fa-thumbtack" aria-hidden="true"></i> Aberta agora · fora deste filtro</span>';
+        }
         if ((int) $conversa['nao_lidas'] > 0) {
             $html .= '<span class="crm-nao-lidas" title="Não lidas">' . (int) $conversa['nao_lidas'] . '<span class="sr-only"> não lidas</span></span>';
         }
@@ -362,13 +366,14 @@ function crmSeloLigado(bool $ligado, string $sim = 'Ligado', string $nao = 'Desl
         : '<span class="crm-selo crm-selo--cinza"><i class="fa-solid fa-circle-minus" aria-hidden="true"></i> ' . e($nao) . '</span>';
 }
 
-/** Navegação entre as telas do CRM (Conversas, Envios, Configurações). */
+/** Navegação entre as telas do CRM (Início, Conversas, Envios, Relatórios, Ajustes do CRM). */
 function crmTelaNavegacao(string $atual, int $aguardando = 0): string
 {
     $itens = [
         'crm.php' => ['fa-comments', 'Conversas'],
         'crm-envios.php' => ['fa-paper-plane', 'Envios'],
-        'crm-configuracoes.php' => ['fa-gear', 'Configurações'],
+        'crm-relatorios.php' => ['fa-chart-line', 'Relatórios'],
+        'crm-configuracoes.php' => ['fa-sliders', 'Ajustes do CRM'],
     ];
 
     $html = '<nav class="crm-nav" aria-label="Telas do CRM">';

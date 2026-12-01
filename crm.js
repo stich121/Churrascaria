@@ -229,7 +229,7 @@
             var vazio = document.createElement('p');
             vazio.className = 'crm-ajuda crm-respostas-vazio';
             vazio.textContent = respostas.length === 0
-                ? 'Nenhuma resposta rápida cadastrada (Configurações > Respostas rápidas).'
+                ? 'Nenhuma resposta rápida cadastrada (Ajustes do CRM > Respostas rápidas).'
                 : 'Nenhuma resposta com "' + termo + '".';
             caixaRespostas.appendChild(vazio);
         }
@@ -746,6 +746,8 @@
 
         trocarContador('[data-contador-aba="aguardando"]', dados.aguardando);
         trocarContador('[data-contador-aba="nao_lidas"]', dados.conversasNaoLidas);
+        trocarContador('[data-contador-aba="abertas"]', dados.abertas);
+        trocarContador('[data-contador-aba="minhas"]', dados.minhas);
         trocarContador('[data-contador-aguardando]', dados.aguardando);
         trocarContador('[data-contador-painel="aguardando"]', dados.aguardando);
         trocarContador('[data-contador-painel="naoLidas"]', dados.naoLidas);
@@ -864,6 +866,14 @@
         if (evento.altKey && evento.code === 'KeyA') {
             evento.preventDefault();
             window.location.href = 'crm.php?aba=aguardando&abrir_primeira=1';
+            return;
+        }
+        if (evento.altKey && evento.code === 'KeyI') {
+            var inicio = document.querySelector('.crm-botao-inicio');
+            if (inicio) {
+                evento.preventDefault();
+                window.location.href = inicio.href;
+            }
             return;
         }
         if (evento.key === 'Escape') {

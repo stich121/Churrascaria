@@ -257,6 +257,41 @@ CREATE TABLE IF NOT EXISTS crm_envios (
     CONSTRAINT fk_crm_envio_lote FOREIGN KEY (lote_id) REFERENCES crm_lotes(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- Relatórios do CRM: resultado das conversas (venda/perda; a reserva criada pelo CRM vira venda sozinha)
+CREATE TABLE IF NOT EXISTS crm_vendas (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    conversa_id INT UNSIGNED NOT NULL,
+    resultado VARCHAR(10) NOT NULL DEFAULT 'ganha',
+    tipo VARCHAR(20) NULL,
+    descricao VARCHAR(200) NULL,
+    valor DECIMAL(10,2) NOT NULL DEFAULT 0,
+    pessoas SMALLINT UNSIGNED NULL,
+    motivo VARCHAR(20) NULL,
+    churrascaria VARCHAR(60) NULL,
+    reserva_id INT UNSIGNED NULL,
+    automatica TINYINT(1) NOT NULL DEFAULT 0,
+    funcionario_id INT UNSIGNED NULL,
+    funcionario_nome VARCHAR(100) NULL,
+    criado_em DATETIME NOT NULL,
+    UNIQUE KEY uq_crm_venda_reserva (reserva_id),
+    KEY idx_crm_venda_criado (criado_em),
+    KEY idx_crm_venda_conversa (conversa_id),
+    CONSTRAINT fk_crm_venda_conversa FOREIGN KEY (conversa_id) REFERENCES crm_conversas(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Quem assumiu, encerrou ou reabriu cada conversa (relatório por pessoa)
+CREATE TABLE IF NOT EXISTS crm_atividades (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    conversa_id INT UNSIGNED NOT NULL,
+    tipo VARCHAR(20) NOT NULL,
+    funcionario_id INT UNSIGNED NULL,
+    funcionario_nome VARCHAR(100) NULL,
+    criado_em DATETIME NOT NULL,
+    KEY idx_crm_atividade_criado (criado_em),
+    KEY idx_crm_atividade_conversa (conversa_id),
+    CONSTRAINT fk_crm_atividade_conversa FOREIGN KEY (conversa_id) REFERENCES crm_conversas(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 -- Primeiro administrador (nível 3). Gere o hash localmente com
 -- `php -r "echo password_hash('SUA_SENHA', PASSWORD_DEFAULT);"` e cole no lugar de
 -- COLE_O_HASH_AQUI antes de rodar este INSERT uma vez na aba SQL do phpMyAdmin.

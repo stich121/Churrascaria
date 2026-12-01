@@ -125,7 +125,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         foreach (crmMapaVariaveis($template) as $item) {
             if ($item['fonte'] === '') {
-                crmEnviosResponder(false, 'Diga de onde vem cada variável do modelo "' . $template['nome'] . '" em Configurações > Modelos.', $voltar, $ajax);
+                crmEnviosResponder(false, 'Diga de onde vem cada variável do modelo "' . $template['nome'] . '" em Ajustes do CRM > Modelos.', $voltar, $ajax);
             }
         }
 
@@ -221,6 +221,7 @@ foreach ($mapaTemplate as $item) {
 }
 $preco = $template !== null ? crmPrecoTemplate($template) : 0.0;
 $modoTeste = !crmWhatsappConfigurado();
+$avisosTecnicos = crmVerAvisosTecnicos();
 
 $destinos = in_array($aba, ['lembretes', 'aniversariantes'], true) || ($aba === 'campanha' && isset($_GET['ver']))
     ? crmDestinosDaAba($pdo, $aba, $filtros) : [];
@@ -332,7 +333,7 @@ function crmDinheiroEnvio(float $valor): string
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CRM: envios - Churrascaria Pampulha</title>
-    <link rel="stylesheet" href="style.css?v=20261201-14">
+    <link rel="stylesheet" href="style.css?v=20261201-15">
     <?php include __DIR__ . '/pwa-head.php'; ?>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
@@ -348,12 +349,12 @@ function crmDinheiroEnvio(float $valor): string
             <div class="panel-header">
                 <div class="panel-header-icon"><i class="fa-solid fa-paper-plane"></i></div>
                 <div>
-                    <h2>Envios pelo WhatsApp <span class="badge badge-info">Desenvolvedor</span></h2>
+                    <h2>Envios pelo WhatsApp<?php if ($avisosTecnicos): ?> <span class="badge badge-info">Desenvolvedor</span><?php endif; ?></h2>
                     <p>Lembrete das reservas, parabéns aos aniversariantes e campanhas, usando os clientes e as reservas do sistema. Sempre com modelo aprovado pela Meta.</p>
                 </div>
             </div>
 
-            <?php if ($modoTeste): ?>
+            <?php if ($modoTeste && $avisosTecnicos): ?>
                 <p class="crm-faixa crm-faixa--aviso"><i class="fa-solid fa-flask"></i> <span><strong>Modo de teste:</strong> o WhatsApp não está conectado. Os envios ficam como "simulada" na conversa, sem custo e sem sair para ninguém. Bom para testar o fluxo inteiro.</span></p>
             <?php endif; ?>
             <?php if ($aviso !== null): ?>
@@ -440,9 +441,9 @@ function crmDinheiroEnvio(float $valor): string
                     </form>
 
                     <?php if ($templatesAprovados === []): ?>
-                        <p class="crm-faixa crm-faixa--aviso"><i class="fa-solid fa-file-circle-exclamation"></i> <span>Nenhum modelo aprovado. Crie os modelos na Meta e sincronize em <a href="crm-configuracoes.php#modelos">Configurações</a>, ou use "Criar modelos de exemplo" no modo de teste.</span></p>
+                        <p class="crm-faixa crm-faixa--aviso"><i class="fa-solid fa-file-circle-exclamation"></i> <span>Nenhum modelo aprovado. Crie os modelos na Meta e sincronize em <a href="crm-configuracoes.php#modelos">Ajustes do CRM</a>, ou use "Criar modelos de exemplo" no modo de teste.</span></p>
                     <?php elseif ($template === null): ?>
-                        <p class="crm-faixa crm-faixa--aviso"><i class="fa-solid fa-file-circle-question"></i> <span>Escolha o modelo acima<?= $finalidadeAba !== null ? ' (ou defina o padrão em <a href="crm-configuracoes.php#automacoes">Configurações &gt; Automações</a>)' : '' ?>.</span></p>
+                        <p class="crm-faixa crm-faixa--aviso"><i class="fa-solid fa-file-circle-question"></i> <span>Escolha o modelo acima<?= $finalidadeAba !== null ? ' (ou defina o padrão em <a href="crm-configuracoes.php#automacoes">Ajustes do CRM &gt; Automações</a>)' : '' ?>.</span></p>
                     <?php else: ?>
                         <div class="crm-envio-modelo">
                             <div>
@@ -465,7 +466,7 @@ function crmDinheiroEnvio(float $valor): string
                                 <div class="crm-msg-botoes"><?php foreach ($botoesModelo as $botao): ?><span class="crm-msg-botao"><i class="fa-solid fa-reply" aria-hidden="true"></i> <?= e($botao['texto']) ?></span><?php endforeach; ?></div>
                             <?php endif; ?>
                             <?php if ($mapaIncompleto): ?>
-                                <p class="crm-faixa crm-faixa--erro"><i class="fa-solid fa-triangle-exclamation"></i> <span>Falta dizer de onde vem alguma variável deste modelo. Ajuste em <a href="crm-configuracoes.php#modelos">Configurações &gt; Modelos</a>.</span></p>
+                                <p class="crm-faixa crm-faixa--erro"><i class="fa-solid fa-triangle-exclamation"></i> <span>Falta dizer de onde vem alguma variável deste modelo. Ajuste em <a href="crm-configuracoes.php#modelos">Ajustes do CRM &gt; Modelos</a>.</span></p>
                             <?php endif; ?>
                             <?php if ($aba === 'lembretes' && crmBotoesTemplate($template) === []): ?>
                                 <p class="crm-ajuda"><i class="fa-solid fa-lightbulb"></i> Dica: com botões de resposta rápida ("Confirmar presença" / "Preciso cancelar") no modelo, o cliente confirma com um toque e a reserva fica "Confirmado" sozinha.</p>
@@ -593,7 +594,7 @@ function crmDinheiroEnvio(float $valor): string
                                 <div class="crm-envios-conta">
                                     <strong id="crm-selecionados"><?= $aba === 'campanha' ? $totalCampanha : count($marcadosInicio) ?></strong> para enviar
                                     · custo estimado <strong id="crm-custo-estimado"><?= e(crmDinheiroEnvio(($aba === 'campanha' ? $cobraveisCampanha : count(array_filter($marcadosInicio, fn ($destino) => crmDestinoCobravel($template, $destino)))) * $preco)) ?></strong>
-                                    <?php if ($modoTeste): ?><span class="crm-selo crm-selo--cinza">modo de teste: R$ 0,00 de verdade</span><?php endif; ?>
+                                    <?php if ($modoTeste && $avisosTecnicos): ?><span class="crm-selo crm-selo--cinza">modo de teste: R$ 0,00 de verdade</span><?php endif; ?>
                                 </div>
                                 <?php if ($aba === 'campanha'): ?>
                                     <label class="crm-campo crm-campo--curto"><span>Nome da campanha (para o histórico)</span>

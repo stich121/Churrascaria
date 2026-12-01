@@ -1,6 +1,6 @@
 <?php
 // CRM: ajustes, horário de atendimento e automações.
-// - Ajustes ficam na tabela crm_ajustes (chave/valor), editados em CRM: configurações > Automações.
+// - Ajustes ficam na tabela crm_ajustes (chave/valor), editados em Ajustes do CRM > Automações.
 //   Credenciais da Meta NÃO ficam aqui: continuam só no config.php, fora da public_html.
 // - O que acontece depois de cada mensagem recebida (crmPosEntrada): descadastro ("SAIR"), clique no
 //   botão do lembrete ("Confirmar"/"Cancelar") e a mensagem de fora do horário (uma vez por período

@@ -2,8 +2,8 @@
 // Automações do CRM: lembrete das reservas, parabéns no dia do aniversário e a fila de envios em lote.
 // Roda pelo Cron Job da Hostinger (hPanel > Avançado > Cron Jobs), a cada 15 minutos:
 //     php /home/USUARIO/domains/SEU-DOMINIO/public_html/crm-cron.php
-// (o caminho exato aparece em CRM: configurações > Automações). Só roda pela linha de comando:
-// aberto pelo navegador responde 404. As automações começam desligadas: ligue em CRM: configurações.
+// (o caminho exato aparece em Ajustes do CRM > Automações). Só roda pela linha de comando:
+// aberto pelo navegador responde 404. As automações começam desligadas: ligue em Ajustes do CRM.
 
 if (PHP_SAPI !== 'cli') {
     http_response_code(404);

@@ -287,16 +287,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $pdo->prepare('UPDATE crm_conversas SET responsavel_id = ?, responsavel_nome = ? WHERE id = ?')
                 ->execute([$autor['id'], $autor['nome'], $conversa['id']]);
             crmMensagemSistema($pdo, $conversa, $autor['nome'] . ' assumiu a conversa.');
+            crmRegistrarAtividade($pdo, (int) $conversa['id'], 'assumiu', $autor);
             crmResponder(true, null, $voltar, $ajax);
 
         case 'encerrar':
             $pdo->prepare("UPDATE crm_conversas SET estado = 'encerrada', nao_lidas = 0 WHERE id = ?")->execute([$conversa['id']]);
             crmMensagemSistema($pdo, $conversa, $autor['nome'] . ' encerrou a conversa.');
+            crmRegistrarAtividade($pdo, (int) $conversa['id'], 'encerrou', $autor);
             crmResponder(true, null, $voltar, $ajax);
 
         case 'reabrir':
             $pdo->prepare("UPDATE crm_conversas SET estado = 'aberta' WHERE id = ?")->execute([$conversa['id']]);
             crmMensagemSistema($pdo, $conversa, $autor['nome'] . ' reabriu a conversa.');
+            crmRegistrarAtividade($pdo, (int) $conversa['id'], 'reabriu', $autor);
             crmResponder(true, null, $voltar, $ajax);
 
         case 'nao_lida':
@@ -405,6 +408,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $pdo->prepare('UPDATE crm_conversas SET cliente_id = ? WHERE id = ?')->execute([$cliente['id'], $conversa['id']]);
             }
             crmMensagemSistema($pdo, $conversa, $autor['nome'] . ' criou a reserva: ' . crmTextoReserva($reserva) . '.');
+            crmVendaDaReserva($pdo, $conversa, $reserva, $autor); // conta como venda nos relatórios (sai se a reserva for cancelada)
             $mensagem = 'Reserva criada: ' . crmTextoReserva($reserva) . '.';
 
             if ($dadosReserva['avisar']) {
@@ -425,6 +429,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
             crmResponder(true, $mensagem, $voltar, $ajax);
+
+        case 'registrar_venda':
+            // Resultado da conversa para os relatórios: venda fechada ou perdida (com o motivo).
+            $resultadoVenda = crmRegistrarVenda($pdo, $conversa, [
+                'resultado' => (string) ($_POST['resultado'] ?? ''),
+                'tipo' => (string) ($_POST['tipo'] ?? ''),
+                'descricao' => (string) ($_POST['descricao'] ?? ''),
+                'valor' => (string) ($_POST['valor'] ?? ''),
+                'pessoas' => (string) ($_POST['pessoas'] ?? ''),
+                'motivo' => (string) ($_POST['motivo'] ?? ''),
+                'churrascaria' => (string) ($_POST['churrascaria'] ?? ''),
+            ], $autor);
+            if ($resultadoVenda['ok']) {
+                $perdida = ($_POST['resultado'] ?? '') === 'perdida';
+                crmMensagemSistema($pdo, $conversa, $autor['nome'] . ($perdida
+                    ? ' marcou a venda como perdida (' . (CRM_MOTIVOS_PERDA[$_POST['motivo'] ?? ''] ?? 'outro motivo') . ').'
+                    : ' registrou uma venda: ' . (CRM_TIPOS_VENDA[$_POST['tipo'] ?? ''] ?? 'Outra venda') . '.'));
+            }
+            crmResponder($resultadoVenda['ok'], $resultadoVenda['ok'] ? (($_POST['resultado'] ?? '') === 'perdida' ? 'Perda registrada.' : 'Venda registrada.') : $resultadoVenda['erro'],
+                $voltar . '#crm-resultado', $ajax);
+
+        case 'excluir_venda':
+            $stmt = $pdo->prepare('DELETE FROM crm_vendas WHERE id = ? AND conversa_id = ?');
+            $stmt->execute([(int) ($_POST['venda_id'] ?? 0), $conversa['id']]);
+            if ($stmt->rowCount() > 0) {
+                crmMensagemSistema($pdo, $conversa, $autor['nome'] . ' apagou um resultado de venda.');
+            }
+            crmResponder($stmt->rowCount() > 0, $stmt->rowCount() > 0 ? 'Resultado apagado.' : 'Resultado não encontrado.', $voltar . '#crm-resultado', $ajax);
 
         case 'reserva_confirmar':
         case 'reserva_cancelar':
@@ -447,7 +479,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 crmResponder(false, 'Lembrete e parabéns saem só pelo WhatsApp.', $voltar, $ajax);
             }
             if ($template === null) {
-                crmResponder(false, 'Escolha o modelo ' . ($finalidade === 'lembrete' ? 'de lembrete' : 'de aniversário') . ' em CRM: configurações > Automações.', $voltar, $ajax);
+                crmResponder(false, 'Escolha o modelo ' . ($finalidade === 'lembrete' ? 'de lembrete' : 'de aniversário') . ' em Ajustes do CRM > Automações.', $voltar, $ajax);
             }
 
             if ($finalidade === 'lembrete') {
@@ -619,14 +651,19 @@ function crmCarregarMensagens(PDO $pdo, int $conversaId): array
 }
 
 /** Números do topo e da aba: mensagens não lidas, conversas aguardando e a última mensagem recebida (para o aviso). */
-function crmContadores(PDO $pdo): array
+/** Números das abas e do menu. Cada número conta o mesmo que a lista da aba mostra ("Minhas": as que estão comigo). */
+function crmContadores(PDO $pdo, int $funcionarioId = 0): array
 {
-    $linha = $pdo->query(
-        'SELECT COALESCE(SUM(c.nao_lidas), 0) AS nao_lidas, COALESCE(SUM(c.nao_lidas > 0), 0) AS conversas_nao_lidas,
-            COALESCE(SUM(' . CRM_SQL_AGUARDANDO . '), 0) AS aguardando,
-            MIN(CASE WHEN ' . CRM_SQL_AGUARDANDO . ' THEN c.ultima_msg_cliente_em END) AS espera_desde
-         FROM crm_conversas c'
-    )->fetch(PDO::FETCH_ASSOC);
+    $stmt = $pdo->prepare(
+        "SELECT COALESCE(SUM(c.nao_lidas), 0) AS nao_lidas, COALESCE(SUM(c.nao_lidas > 0), 0) AS conversas_nao_lidas,
+            COALESCE(SUM(" . CRM_SQL_AGUARDANDO . "), 0) AS aguardando,
+            MIN(CASE WHEN " . CRM_SQL_AGUARDANDO . " THEN c.ultima_msg_cliente_em END) AS espera_desde,
+            COALESCE(SUM(c.estado = 'aberta'), 0) AS abertas,
+            COALESCE(SUM(c.responsavel_id = ?), 0) AS minhas
+         FROM crm_conversas c"
+    );
+    $stmt->execute([$funcionarioId]);
+    $linha = $stmt->fetch(PDO::FETCH_ASSOC);
 
     $ultima = $pdo->query(
         "SELECT m.id, m.conversa_id, m.tipo, m.corpo, m.midia_tipo, c.nome_contato, c.telefone, c.usuario_social, cl.nome AS cliente_nome
@@ -638,6 +675,8 @@ function crmContadores(PDO $pdo): array
         'naoLidas' => (int) $linha['nao_lidas'],
         'conversasNaoLidas' => (int) $linha['conversas_nao_lidas'],
         'aguardando' => (int) $linha['aguardando'],
+        'abertas' => (int) $linha['abertas'],
+        'minhas' => (int) $linha['minhas'],
         'esperaDesde' => $linha['espera_desde'],
         'ultimaEntrada' => $ultima === null ? null : [
             'id' => (int) $ultima['id'],
@@ -766,11 +805,17 @@ if (!$parcial && ($_GET['abrir_primeira'] ?? '') === '1' && $conversaAtual === n
     exit;
 }
 
+// A conversa aberta saiu do filtro (ex.: trocou para "Encerradas"): continua aberta no centro e aparece
+// no topo da lista com o aviso "fora deste filtro", para não parecer que a lista e o centro não batem.
+if ($conversaAtual !== null && !in_array($conversaAtualId, array_map(fn ($c) => (int) $c['id'], $conversas), true)) {
+    array_unshift($conversas, $conversaAtual + ['fora_do_filtro' => true]);
+}
+
 $etiquetasPorConversa = crmEtiquetasDasConversas($pdo, array_map(fn ($c) => (int) $c['id'], $conversas));
 $reservasProximas = crmMapaReservasProximas($pdo, 7);
 $mensagens = $conversaAtual !== null ? crmCarregarMensagens($pdo, $conversaAtualId) : [];
 $janelaAtual = $conversaAtual !== null ? crmJanela($conversaAtual) : ['estado' => '', 'ate' => null];
-$contadores = crmContadores($pdo);
+$contadores = crmContadores($pdo, $autor['id']);
 
 if ($parcial) {
     header('Content-Type: application/json; charset=utf-8');
@@ -786,6 +831,8 @@ if ($parcial) {
         'naoLidas' => $contadores['naoLidas'],
         'conversasNaoLidas' => $contadores['conversasNaoLidas'],
         'aguardando' => $contadores['aguardando'],
+        'abertas' => $contadores['abertas'],
+        'minhas' => $contadores['minhas'],
         'ultimaEntrada' => $contadores['ultimaEntrada'],
     ], JSON_UNESCAPED_UNICODE);
     exit;
@@ -817,6 +864,7 @@ $clienteAtual = null;
 $resumoCliente = crmResumoReservas([]);
 $proximaReserva = null;
 $etiquetasConversa = [];
+$vendasConversa = [];
 $lembretesEnviados = [];
 $aniversarioCliente = null;
 $parabensEnviado = null;
@@ -837,7 +885,8 @@ if ($conversaAtual !== null) {
         $parabensEnviado = $envioParabens !== null && in_array($envioParabens['status'], ['enviado', 'pendente', 'enviando'], true) ? $envioParabens : null;
     }
 
-    $etiquetasConversa =array_map('intval', array_column($etiquetasPorConversa[$conversaAtualId] ?? [], 'id'));
+    $vendasConversa = crmVendasDaConversa($pdo, $conversaAtualId);
+    $etiquetasConversa = array_map('intval', array_column($etiquetasPorConversa[$conversaAtualId] ?? [], 'id'));
     if ($etiquetasConversa === []) {
         $stmt = $pdo->prepare('SELECT etiqueta_id FROM crm_conversa_etiquetas WHERE conversa_id = ?');
         $stmt->execute([$conversaAtualId]);
@@ -865,12 +914,14 @@ if ($conversaAtual !== null) {
 }
 
 $modoTeste = !crmWhatsappConfigurado() && !crmPaginaConfigurada();
+$avisosTecnicos = crmVerAvisosTecnicos();
 $mostrarNova = ($_GET['nova'] ?? '') === '1';
 // Dados da "Nova conversa" vindos de um atalho ou de um envio que falhou (lidos uma vez).
 $novaDados = $mostrarNova && is_array($_SESSION['crm_nova_dados'] ?? null) ? $_SESSION['crm_nova_dados'] : [];
 unset($_SESSION['crm_nova_dados']);
 $casaCrm = nomeChurrascariaSelecionada(); // casa escolhida no topo (null = as duas)
 $painelDia = $conversaAtual === null && !$mostrarNova ? crmPainelDia($pdo, $casaCrm) : null;
+$atendimentoHoje = $painelDia !== null ? crmRelatorio($pdo, crmRelPeriodo('hoje'))['cartoes'] : null; // cartão "Atendimento hoje"
 $fichaAberta = ($_GET['ficha'] ?? '') === '1';
 
 /** Campos do modelo (seleção + variáveis + prévia), usados na conversa e na nova conversa. */
@@ -932,7 +983,8 @@ $configJs = [
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title><?= $contadores['naoLidas'] > 0 ? '(' . $contadores['naoLidas'] . ') ' : '' ?>CRM - Churrascaria Pampulha</title>
-    <link rel="stylesheet" href="style.css?v=20261201-14">
+    <link rel="stylesheet" href="style.css?v=20261201-15">
+    <link rel="stylesheet" href="crm-relatorios.css?v=20261201-2">
     <?php include __DIR__ . '/pwa-head.php'; ?>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <?php // Emojis coloridos iguais em qualquer computador (o Windows não desenha bandeiras nem os emojis novos). ?>
@@ -962,6 +1014,7 @@ $configJs = [
                     <li><kbd>Ctrl</kbd> + <kbd>K</kbd> buscar conversa</li>
                     <li><kbd>Alt</kbd> + <kbd>↓</kbd> / <kbd>↑</kbd> próxima / anterior</li>
                     <li><kbd>Alt</kbd> + <kbd>A</kbd> primeira conversa aguardando</li>
+                    <li><kbd>Alt</kbd> + <kbd>I</kbd> volta ao Início (painel do dia)</li>
                     <li><kbd>:</kbd> + nome (ex.: <kbd>:joinha</kbd>) sugere emojis</li>
                     <li><kbd>Enter</kbd> envia · <kbd>Shift</kbd> + <kbd>Enter</kbd> quebra a linha</li>
                     <li><kbd>/</kbd> no começo da mensagem: respostas rápidas</li>
@@ -969,8 +1022,8 @@ $configJs = [
                 </ul>
             </div>
 
-            <?php if ($modoTeste): ?>
-                <p class="crm-faixa crm-faixa--aviso"><i class="fa-solid fa-flask"></i> <span><strong>Modo de teste:</strong> as credenciais da Meta ainda não estão no config.php, então nada sai para o WhatsApp, Messenger ou Instagram (as mensagens ficam como "simulada"). Use o simulador em <a href="crm-configuracoes.php#simulador">Configurações</a>.</span></p>
+            <?php if ($modoTeste && $avisosTecnicos): ?>
+                <p class="crm-faixa crm-faixa--aviso"><i class="fa-solid fa-flask"></i> <span><strong>Modo de teste:</strong> as credenciais da Meta ainda não estão no config.php, então nada sai para o WhatsApp, Messenger ou Instagram (as mensagens ficam como "simulada"). Use o simulador em <a href="crm-configuracoes.php#simulador">Ajustes do CRM</a>.</span></p>
             <?php endif; ?>
             <?php if ($aviso !== null): ?>
                 <p class="crm-faixa crm-faixa--<?= $aviso['tipo'] === 'ok' ? 'ok' : 'erro' ?>" role="status"><i class="fa-solid <?= $aviso['tipo'] === 'ok' ? 'fa-circle-check' : 'fa-triangle-exclamation' ?>"></i> <span><?= e($aviso['texto']) ?></span></p>
@@ -982,6 +1035,9 @@ $configJs = [
                     <div class="crm-lista-cabecalho">
                         <h2><i class="fa-solid fa-comments"></i> Conversas</h2>
                         <div class="crm-lista-acoes">
+                            <?php // Início: volta ao painel do dia (sem conversa aberta), mantendo os filtros da lista. ?>
+                            <?php $noInicio = $conversaAtual === null && !$mostrarNova; ?>
+                            <a class="btn btn-sm crm-botao-inicio<?= $noInicio ? ' is-ativo' : '' ?>" href="<?= e(crmUrl($filtros)) ?>" title="Painel do dia (Alt + I)"<?= $noInicio ? ' aria-current="page"' : '' ?>><i class="fa-solid fa-house"></i>Início</a>
                             <a class="btn btn-primary btn-sm" href="<?= e(crmUrl($filtros, ['nova' => 1])) ?>"><i class="fa-solid fa-plus"></i>Nova conversa</a>
                         </div>
                     </div>
@@ -1014,10 +1070,15 @@ $configJs = [
                         <?php foreach ($abasCrm as $chaveAba => $rotuloAba): ?>
                             <?php
                             $abaAtiva = ($filtros['aba'] === '' ? 'todas' : $filtros['aba']) === $chaveAba;
-                            $contadorAba = $chaveAba === 'aguardando' ? $contadores['aguardando'] : ($chaveAba === 'nao_lidas' ? $contadores['conversasNaoLidas'] : 0);
+                            $contadorAba = [
+                                'aguardando' => $contadores['aguardando'],
+                                'nao_lidas' => $contadores['conversasNaoLidas'],
+                                'abertas' => $contadores['abertas'],
+                                'minhas' => $contadores['minhas'],
+                            ][$chaveAba] ?? null;
                             ?>
                             <a href="<?= e(crmUrl(array_merge($filtros, ['aba' => $chaveAba === 'todas' ? '' : $chaveAba]), $manterConversa)) ?>" class="crm-aba<?= $abaAtiva ? ' is-ativa' : '' ?>"<?= $abaAtiva ? ' aria-current="true"' : '' ?> data-aba="<?= e($chaveAba) ?>">
-                                <?= e($rotuloAba) ?><?php if (in_array($chaveAba, ['aguardando', 'nao_lidas'], true)): ?> <span class="crm-aba-contador" data-contador-aba="<?= e($chaveAba) ?>"<?= $contadorAba === 0 ? ' hidden' : '' ?>><?= $contadorAba ?></span><?php endif; ?>
+                                <?= e($rotuloAba) ?><?php if ($contadorAba !== null): ?> <span class="crm-aba-contador<?= in_array($chaveAba, ['abertas', 'minhas'], true) ? ' crm-aba-contador--neutro' : '' ?>" data-contador-aba="<?= e($chaveAba) ?>"<?= $contadorAba === 0 ? ' hidden' : '' ?>><?= $contadorAba ?></span><?php endif; ?>
                             </a>
                         <?php endforeach; ?>
                     </nav>
@@ -1038,7 +1099,7 @@ $configJs = [
                             </div>
                             <p class="crm-ajuda">Pelas regras da Meta, a empresa só começa conversa pelo WhatsApp com um <strong>modelo aprovado</strong> (cobrado por mensagem). Messenger e Instagram não permitem iniciar conversa: só responder.</p>
                             <?php if ($templatesAprovados === []): ?>
-                                <p class="crm-faixa crm-faixa--aviso">Nenhum modelo aprovado sincronizado. Crie os modelos no Gerenciador do WhatsApp da Meta e clique em "Sincronizar modelos" em <a href="crm-configuracoes.php#modelos">Configurações</a> (no modo de teste, use "Criar modelos de exemplo").</p>
+                                <p class="crm-faixa crm-faixa--aviso">Nenhum modelo aprovado sincronizado. Crie os modelos no Gerenciador do WhatsApp da Meta e clique em "Sincronizar modelos" em <a href="crm-configuracoes.php#modelos">Ajustes do CRM</a> (no modo de teste, use "Criar modelos de exemplo").</p>
                             <?php else: ?>
                                 <form method="POST" action="crm.php" class="crm-form" id="crm-form-nova">
                                     <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
@@ -1070,6 +1131,12 @@ $configJs = [
                                     <i class="fa-regular fa-envelope" aria-hidden="true"></i>
                                     <strong data-contador-painel="naoLidas"><?= $contadores['naoLidas'] ?></strong>
                                     <span>mensagens não lidas</span>
+                                </a>
+                                <a class="crm-cartao-dia" href="crm-relatorios.php?periodo=hoje">
+                                    <i class="fa-solid fa-chart-line" aria-hidden="true"></i>
+                                    <strong><?= (int) $atendimentoHoje['respostas'] ?></strong>
+                                    <span>respostas hoje · <?= (int) $atendimentoHoje['atendidos'] ?> contato(s) atendido(s) · 1ª resposta em <?= e(crmRelDuracao($atendimentoHoje['primeira_media'])) ?></span>
+                                    <em>Ver relatórios <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></em>
                                 </a>
                                 <a class="crm-cartao-dia" href="painel-reservas.php?<?= e(http_build_query(['data' => crmHojeYmd()] + ($casaCrm === null ? ['casas' => 'ambas'] : []))) ?>">
                                     <i class="fa-solid fa-utensils" aria-hidden="true"></i>
@@ -1241,7 +1308,7 @@ $configJs = [
                                     <details class="crm-detalhe-template" id="crm-detalhe-template"<?= $janelaAtual['estado'] === 'fechada' ? ' open' : '' ?>>
                                         <summary><i class="fa-solid fa-file-lines"></i> Enviar modelo aprovado</summary>
                                         <?php if ($templatesAprovados === []): ?>
-                                            <p class="crm-ajuda">Nenhum modelo aprovado sincronizado. Sincronize em <a href="crm-configuracoes.php#modelos">Configurações</a>.</p>
+                                            <p class="crm-ajuda">Nenhum modelo aprovado sincronizado. Sincronize em <a href="crm-configuracoes.php#modelos">Ajustes do CRM</a>.</p>
                                         <?php else: ?>
                                             <form method="POST" action="crm.php" class="crm-form" id="crm-form-template">
                                                 <input type="hidden" name="acao" value="enviar_template">
@@ -1498,10 +1565,86 @@ $configJs = [
                             <?php endif; ?>
                         </div>
 
+                        <div class="crm-ficha-bloco" id="crm-resultado">
+                            <h4><i class="fa-solid fa-sack-dollar"></i> Resultado da conversa</h4>
+                            <?php if ($vendasConversa === []): ?>
+                                <p class="crm-ajuda">Fechou um evento, orçamento ou outra venda? Registre aqui para entrar nos <a href="crm-relatorios.php">relatórios</a>. A reserva criada por esta conversa já conta sozinha.</p>
+                            <?php else: ?>
+                                <ul class="crm-vendas-lista">
+                                    <?php foreach ($vendasConversa as $venda): ?>
+                                        <?php $perdida = $venda['resultado'] === 'perdida'; ?>
+                                        <li class="crm-venda<?= $perdida ? ' crm-venda--perdida' : '' ?><?= $venda['cancelada'] ? ' crm-venda--cancelada' : '' ?>">
+                                            <div class="crm-venda-info">
+                                                <strong>
+                                                    <?php if ($perdida): ?>
+                                                        <span class="crm-selo crm-selo--vermelho">Perdida</span> <?= e(CRM_MOTIVOS_PERDA[$venda['motivo']] ?? 'Outro motivo') ?>
+                                                    <?php else: ?>
+                                                        <span class="crm-selo crm-selo--<?= $venda['cancelada'] ? 'cinza' : 'verde' ?>"><?= $venda['cancelada'] ? 'Reserva cancelada' : 'Venda' ?></span>
+                                                        <?= e(CRM_TIPOS_VENDA[$venda['tipo']] ?? 'Outra venda') ?><?= $venda['valor_final'] > 0 ? ' · ' . e(crmDinheiroTela($venda['valor_final'])) : '' ?>
+                                                    <?php endif; ?>
+                                                </strong>
+                                                <span><?= $venda['descricao'] ? e($venda['descricao']) . ' · ' : '' ?><?= $venda['pessoas'] ? (int) $venda['pessoas'] . ' pessoa(s) · ' : '' ?><?= e(crmFormatarDataHora($venda['criado_em'], true)) ?> · <?= e($venda['funcionario_nome'] ?: '---') ?><?= $venda['automatica'] ? ' · automática' : '' ?></span>
+                                            </div>
+                                            <form method="POST" action="crm.php" onsubmit="return confirm('Apagar este resultado? Ele sai dos relatórios.')">
+                                                <input type="hidden" name="acao" value="excluir_venda">
+                                                <input type="hidden" name="venda_id" value="<?= (int) $venda['id'] ?>">
+                                                <?= crmCamposConversa($conversaAtual, $filtros, true) ?>
+                                                <button type="submit" class="crm-venda-apagar" title="Apagar este resultado" aria-label="Apagar este resultado"><i class="fa-solid fa-trash-can"></i></button>
+                                            </form>
+                                        </li>
+                                    <?php endforeach; ?>
+                                </ul>
+                            <?php endif; ?>
+                            <details class="crm-venda-detalhe">
+                                <summary><i class="fa-solid fa-circle-check"></i> Registrar venda fechada</summary>
+                                <form method="POST" action="crm.php" class="crm-form crm-form-venda">
+                                    <input type="hidden" name="acao" value="registrar_venda">
+                                    <input type="hidden" name="resultado" value="ganha">
+                                    <?= crmCamposConversa($conversaAtual, $filtros, true) ?>
+                                    <label class="crm-venda-campo"><span>O que foi vendido</span>
+                                        <select name="tipo">
+                                            <?php foreach (CRM_TIPOS_VENDA as $chaveTipo => $rotuloTipo): ?>
+                                                <option value="<?= e($chaveTipo) ?>"<?= $chaveTipo === 'evento' ? ' selected' : '' ?>><?= e($rotuloTipo) ?></option>
+                                            <?php endforeach; ?>
+                                        </select></label>
+                                    <div class="crm-venda-duplo">
+                                        <label class="crm-venda-campo"><span>Valor (R$)</span><input type="text" name="valor" inputmode="decimal" placeholder="0,00" maxlength="15"></label>
+                                        <label class="crm-venda-campo"><span>Pessoas</span><input type="number" name="pessoas" min="0" max="5000" placeholder="opcional"></label>
+                                    </div>
+                                    <label class="crm-venda-campo"><span>Casa</span>
+                                        <select name="churrascaria">
+                                            <option value="">Não informar</option>
+                                            <?php foreach (CHURRASCARIAS_RESERVA as $casaOpcao): ?>
+                                                <option value="<?= e($casaOpcao) ?>"<?= $casaCrm === $casaOpcao ? ' selected' : '' ?>><?= e($casaOpcao) ?></option>
+                                            <?php endforeach; ?>
+                                        </select></label>
+                                    <label class="crm-venda-campo"><span>Descrição</span><input type="text" name="descricao" maxlength="200" placeholder="Ex.: confraternização da empresa, 15/12"></label>
+                                    <button type="submit" class="btn btn-primary btn-sm"><i class="fa-solid fa-circle-check"></i> Registrar venda</button>
+                                </form>
+                            </details>
+                            <details class="crm-venda-detalhe">
+                                <summary><i class="fa-solid fa-circle-xmark"></i> Marcar como perdida</summary>
+                                <form method="POST" action="crm.php" class="crm-form crm-form-venda">
+                                    <input type="hidden" name="acao" value="registrar_venda">
+                                    <input type="hidden" name="resultado" value="perdida">
+                                    <?= crmCamposConversa($conversaAtual, $filtros, true) ?>
+                                    <label class="crm-venda-campo"><span>Motivo</span>
+                                        <select name="motivo" required>
+                                            <option value="">Escolha</option>
+                                            <?php foreach (CRM_MOTIVOS_PERDA as $chaveMotivo => $rotuloMotivo): ?>
+                                                <option value="<?= e($chaveMotivo) ?>"><?= e($rotuloMotivo) ?></option>
+                                            <?php endforeach; ?>
+                                        </select></label>
+                                    <label class="crm-venda-campo"><span>Observação</span><input type="text" name="descricao" maxlength="200" placeholder="opcional"></label>
+                                    <button type="submit" class="btn btn-outline btn-sm"><i class="fa-solid fa-circle-xmark"></i> Registrar perda</button>
+                                </form>
+                            </details>
+                        </div>
+
                         <div class="crm-ficha-bloco">
                             <h4><i class="fa-solid fa-tags"></i> Etiquetas</h4>
                             <?php if ($todasEtiquetas === []): ?>
-                                <p class="crm-ajuda">Crie etiquetas em <a href="crm-configuracoes.php#etiquetas">Configurações</a> (ex.: Evento, Orçamento, Reclamação).</p>
+                                <p class="crm-ajuda">Crie etiquetas em <a href="crm-configuracoes.php#etiquetas">Ajustes do CRM</a> (ex.: Evento, Orçamento, Reclamação).</p>
                             <?php else: ?>
                                 <form method="POST" action="crm.php" class="crm-form crm-etiquetas-form" id="crm-form-etiquetas">
                                     <input type="hidden" name="acao" value="etiquetas">
@@ -1561,7 +1704,7 @@ $configJs = [
     <div class="crm-toasts" id="crm-toasts" aria-live="polite"></div>
 
     <script>window.CrmConfig = <?= json_encode($configJs, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;</script>
-    <script src="crm.js?v=20261201-4"></script>
+    <script src="crm.js?v=20261201-5"></script>
     <script src="crm-midia.js?v=20261201-3"></script>
     <script src="crm-emojis.js?v=20261201-1"></script>
     <?php renderizarControleSessao(); ?>

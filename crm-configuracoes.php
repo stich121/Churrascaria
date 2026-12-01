@@ -1,5 +1,5 @@
 <?php
-// CRM: configurações (só o desenvolvedor). Estado da conexão com a Meta, URL do webhook,
+// Ajustes do CRM (só o desenvolvedor). Estado da conexão com a Meta, URL do webhook,
 // automações (lembrete, parabéns, botões do lembrete, fora do horário e cron), modelos do
 // WhatsApp com o mapa de variáveis, custo estimado do mês, etiquetas, respostas rápidas e o
 // simulador de mensagem recebida (para testar sem a Meta). As credenciais ficam no config.php,
@@ -394,14 +394,16 @@ function crmDinheiro(float $valor): string
 {
     return 'R$ ' . number_format($valor, 2, ',', '.');
 }
+
+$avisosTecnicos = crmVerAvisosTecnicos();
 ?>
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>CRM: configurações - Churrascaria Pampulha</title>
-    <link rel="stylesheet" href="style.css?v=20261201-14">
+    <title>Ajustes do CRM - Churrascaria Pampulha</title>
+    <link rel="stylesheet" href="style.css?v=20261201-15">
     <?php include __DIR__ . '/pwa-head.php'; ?>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
@@ -416,13 +418,19 @@ function crmDinheiro(float $valor): string
             <div class="panel-header">
                 <div class="panel-header-icon"><i class="fa-solid fa-gear"></i></div>
                 <div>
-                    <h2>CRM: configurações <span class="badge badge-info">Desenvolvedor</span></h2>
+                    <h2>Ajustes do CRM<?php if ($avisosTecnicos): ?> <span class="badge badge-info">Desenvolvedor</span><?php endif; ?></h2>
                     <p>Conexão com a Meta, automações, modelos, custo, etiquetas, respostas rápidas e simulador.</p>
                 </div>
             </div>
-            <nav class="crm-sumario" aria-label="Seções">
-                <a href="#conexao">Conexão</a><a href="#automacoes">Automações</a><a href="#modelos">Modelos</a><a href="#custo">Custo</a>
-                <a href="#etiquetas">Etiquetas</a><a href="#respostas">Respostas rápidas</a><a href="#simulador">Simulador</a>
+            <?php // Abas: o script no fim da página mostra uma seção por vez (pelo #endereço). Sem JavaScript, aparece tudo. ?>
+            <nav class="crm-sumario crm-sumario--abas" aria-label="Seções dos ajustes" id="crm-ajustes-abas">
+                <?php foreach ([
+                    'conexao' => ['fa-plug', 'Conexão'], 'automacoes' => ['fa-robot', 'Automações'], 'modelos' => ['fa-file-lines', 'Modelos'],
+                    'custo' => ['fa-sack-dollar', 'Custo'], 'etiquetas' => ['fa-tags', 'Etiquetas'], 'respostas' => ['fa-bolt', 'Respostas rápidas'],
+                    'simulador' => ['fa-flask', 'Simulador'],
+                ] as $ancoraAba => [$iconeAba, $rotuloAba]): ?>
+                    <a href="#<?= e($ancoraAba) ?>" data-aba-ajuste="<?= e($ancoraAba) ?>"><i class="fa-solid <?= e($iconeAba) ?>" aria-hidden="true"></i> <?= e($rotuloAba) ?></a>
+                <?php endforeach; ?>
             </nav>
 
             <?php if ($aviso !== null): ?>
@@ -431,7 +439,7 @@ function crmDinheiro(float $valor): string
 
             <div class="reserva-form-card" id="conexao">
                 <div class="card-header-bar"><i class="fa-solid fa-plug"></i><h3>Conexão com a Meta</h3></div>
-                <?php if (!crmWhatsappConfigurado() && !crmPaginaConfigurada()): ?>
+                <?php if ($avisosTecnicos && !crmWhatsappConfigurado() && !crmPaginaConfigurada()): ?>
                     <p class="crm-faixa crm-faixa--aviso"><i class="fa-solid fa-flask"></i> <strong>Modo de teste:</strong> nenhuma credencial preenchida. O CRM funciona, mas nada sai para a Meta (os envios ficam como "simulada"). O passo a passo para conectar está no README, seção "CRM".</p>
                 <?php endif; ?>
                 <p class="crm-ajuda">As credenciais ficam no <code>config.php</code> (fora da <code>public_html</code>), nunca no banco nem nesta tela. Aqui aparece só se estão preenchidas e o fim de cada segredo.</p>
@@ -583,7 +591,11 @@ function crmDinheiro(float $valor): string
                     </div>
                     <p class="crm-ajuda">Horário que passa da meia-noite vale (ex.: das 18:00 até 01:00). Fora do horário a conversa continua em "Aguardando" para alguém responder quando abrir.</p>
 
-                    <button type="submit" class="btn btn-primary btn-sm"><i class="fa-solid fa-floppy-disk"></i>Salvar automações</button>
+                    <?php // Barra presa no rodapé da tela enquanto o formulário (longo) está à vista: o Salvar fica sempre ao alcance. ?>
+                    <div class="crm-salvar-fixo">
+                        <span class="crm-salvar-aviso" data-aviso-alterado hidden><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> Alterações não salvas</span>
+                        <button type="submit" class="btn btn-primary btn-sm"><i class="fa-solid fa-floppy-disk"></i>Salvar automações</button>
+                    </div>
                 </form>
 
                 <h4><i class="fa-solid fa-clock"></i> Cron (lembrete e parabéns automáticos, fila de envios)</h4>
@@ -806,6 +818,65 @@ function crmDinheiro(float $valor): string
                 texto.required = evento.target.value === 'fixo';
             }
         });
+        // Abas dos ajustes: uma seção por vez, escolhida pelo #endereço (os avisos depois de salvar já voltam
+        // com o # da seção). Um # de dentro de uma seção (ex.: #modelo-12) abre a aba dela e rola até ele.
+        var abas = Array.prototype.slice.call(document.querySelectorAll('[data-aba-ajuste]'));
+        var secoes = abas.map(function (aba) { return document.getElementById(aba.getAttribute('data-aba-ajuste')); }).filter(Boolean);
+        var formAutomacoes = document.querySelector('.crm-automacoes');
+        var alterado = false;
+        function mostrarAba() {
+            var alvo = window.location.hash ? document.getElementById(decodeURIComponent(window.location.hash.slice(1))) : null;
+            var secao = alvo ? (secoes.indexOf(alvo) !== -1 ? alvo : alvo.closest('.reserva-form-card')) : null;
+            if (!secao || secoes.indexOf(secao) === -1) secao = secoes[0];
+            secoes.forEach(function (item) { item.hidden = item !== secao; });
+            abas.forEach(function (aba) {
+                var ativa = aba.getAttribute('data-aba-ajuste') === secao.id;
+                aba.classList.toggle('is-ativa', ativa);
+                if (ativa) aba.setAttribute('aria-current', 'page'); else aba.removeAttribute('aria-current');
+            });
+            if (alvo && alvo !== secao) alvo.scrollIntoView({ block: 'center', behavior: 'instant' });
+            else window.scrollTo({ top: 0, behavior: 'instant' });
+        }
+        // As abas ficam presas logo abaixo do menu do topo (que muda de altura com a largura da tela).
+        function posicionarAbas() {
+            var barraAbas = document.getElementById('crm-ajustes-abas');
+            var menu = document.querySelector('.navbar');
+            if (barraAbas && menu) barraAbas.style.top = (menu.getBoundingClientRect().height + 8) + 'px';
+        }
+        if (secoes.length) {
+            document.body.classList.add('crm-ajustes-com-abas');
+            posicionarAbas();
+            window.addEventListener('resize', posicionarAbas);
+            // O navegador já pulou para o #seção ao abrir: volta ao topo (barra do CRM e aviso à vista).
+            mostrarAba();
+            window.addEventListener('hashchange', function () { mostrarAba(); });
+            abas.forEach(function (aba) {
+                aba.addEventListener('click', function (evento) {
+                    if (alterado && aba.getAttribute('data-aba-ajuste') !== 'automacoes'
+                        && !confirm('As automações têm alterações não salvas. Sair da aba sem salvar?')) {
+                        evento.preventDefault();
+                        return;
+                    }
+                    // Troca o # sem pular a página para a seção (a aba já mostra o topo dela).
+                    evento.preventDefault();
+                    history.replaceState(null, '', '#' + aba.getAttribute('data-aba-ajuste'));
+                    mostrarAba();
+                });
+            });
+        }
+        // Automações: avisa o que ainda não foi salvo e pergunta antes de sair da página.
+        if (formAutomacoes) {
+            var avisoAlterado = formAutomacoes.querySelector('[data-aviso-alterado]');
+            var marcar = function () { alterado = true; if (avisoAlterado) avisoAlterado.hidden = false; };
+            formAutomacoes.addEventListener('input', marcar);
+            formAutomacoes.addEventListener('change', marcar);
+            formAutomacoes.addEventListener('submit', function () { alterado = false; });
+            window.addEventListener('beforeunload', function (evento) {
+                if (!alterado) return;
+                evento.preventDefault();
+                evento.returnValue = '';
+            });
+        }
         // Clique numa resposta rápida: carrega no formulário para editar.
         document.addEventListener('click', function (evento) {
             var botao = evento.target.closest('.crm-resposta-editar');
