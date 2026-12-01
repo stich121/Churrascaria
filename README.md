@@ -907,3 +907,14 @@ Pedido: receber e enviar todos os emojis que o WhatsApp, o Instagram e o Messeng
   - `clientes.php`, `dashboard.php`, `painel-reservas.php` e `crm-envios.php`, só pela versão nova do CSS;
   - se ainda não subiu, os arquivos da etapa de figurinhas, fotos e áudios (seção anterior).
   - O banco se atualiza sozinho no primeiro acesso.
+
+---
+
+## 🛠️ Ajuste 01/12/2026: botões do campo de mensagem do CRM em grade 2×2
+
+- Os quatro botões ao lado do campo de mensagem (⚡ respostas rápidas, 📎 anexo, 🙂 emojis e figurinhas) ficavam lado a lado e ocupavam cerca de 164px. Agora ficam em **duas linhas de dois** (⚡ 📎 / 🙂 figurinha), em botões de 32px, e ocupam cerca de 68px. O campo de texto ganhou quase 100px de largura.
+- No celular (até 600px), os botões ficam com 30px, na mesma grade.
+- Microfone e enviar continuam iguais, à direita do campo.
+- Só mudou o CSS (`.crm-ferramentas` em `style.css`). A versão do CSS passou para `20261201-12` em `crm.php`, `crm-envios.php`, `crm-configuracoes.php`, `clientes.php`, `dashboard.php` e `painel-reservas.php`, para o navegador não usar o CSS antigo guardado.
+- Teste: página de teste com o mesmo HTML do compositor e o `style.css` real; os quatro botões apareceram em 2×2 ao lado do campo.
+- Para subir à Hostinger: `style.css` e as seis páginas acima.

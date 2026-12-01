@@ -5161,8 +5161,9 @@ html.crm-redimensionando, html.crm-redimensionando * { cursor: col-resize !impor
 }
 
 /* ── CRM: fotos, figurinhas e áudios (crm-midia.js) ───────────────────────── */
-.crm-ferramentas { display: flex; gap: 4px; flex-shrink: 0; }
-.crm-ferramentas .crm-botao-ferramenta,
+/* Botões do compositor em grade 2×2 (⚡ 📎 / 🙂 figurinha): ocupam metade da largura e sobra mais campo de texto. */
+.crm-ferramentas { display: grid; grid-template-columns: repeat(2, 32px); grid-auto-rows: 32px; gap: 4px; flex-shrink: 0; align-self: flex-end; }
+.crm-ferramentas .crm-botao-ferramenta { width: 32px; height: 32px; padding: 0; border-radius: 9px; font-size: 0.85rem; }
 .crm-botao-microfone { width: 38px; }
 .crm-botao-microfone { color: var(--secondary-color); }
 .crm-botao-microfone[hidden],
@@ -5306,8 +5307,8 @@ html.crm-redimensionando, html.crm-redimensionando * { cursor: col-resize !impor
 .crm-visor-botao:hover { background: rgba(255, 255, 255, 0.26); }
 
 @media (max-width: 600px) {
-    .crm-ferramentas { gap: 2px; }
-    .crm-ferramentas .crm-botao-ferramenta,
+    .crm-ferramentas { gap: 3px; grid-template-columns: repeat(2, 30px); grid-auto-rows: 30px; }
+    .crm-ferramentas .crm-botao-ferramenta { width: 30px; height: 30px; }
     .crm-botao-microfone { width: 34px; }
     .crm-anexo-miniatura { max-width: 84px; }
     .crm-gravacao-enviar { padding-inline: 0.7rem; }
