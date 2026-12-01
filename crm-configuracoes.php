@@ -117,8 +117,79 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $agora = time();
         $idMensagem = 'simulado.' . bin2hex(random_bytes(10));
 
-        if ($texto === '') {
-            crmConfigAvisar('erro', 'Escreva a mensagem simulada.', 'simulador');
+        // Arquivo opcional: simula foto, figurinha, áudio, vídeo ou documento recebido (a cópia fica na
+        // pasta crm-midia, como se já tivesse sido baixada da Meta).
+        $arquivoSimulado = null;
+        $mimeSimulado = null;
+        $tipoSimulado = null;
+        if (isset($_FILES['arquivo']) && (int) $_FILES['arquivo']['error'] !== UPLOAD_ERR_NO_FILE) {
+            if ((int) $_FILES['arquivo']['error'] !== UPLOAD_ERR_OK || !is_uploaded_file($_FILES['arquivo']['tmp_name'])) {
+                crmConfigAvisar('erro', 'Não foi possível receber o arquivo (grande demais?).', 'simulador');
+            }
+            $arquivoSimulado = (string) file_get_contents($_FILES['arquivo']['tmp_name']);
+            $mimeSimulado = crmMidiaMime($arquivoSimulado);
+            if ($mimeSimulado === null) {
+                crmConfigAvisar('erro', 'Tipo de arquivo não aceito no simulador.', 'simulador');
+            }
+            $tipoSimulado = !empty($_POST['figurinha']) && str_starts_with($mimeSimulado, 'image/') ? 'sticker' : crmMidiaTipoPorMime($mimeSimulado);
+        }
+
+        if ($texto === '' && $arquivoSimulado === null) {
+            crmConfigAvisar('erro', 'Escreva a mensagem simulada ou escolha um arquivo.', 'simulador');
+        }
+
+        // Reação do cliente (o texto é o emoji) à última mensagem da conversa deste contato.
+        if (!empty($_POST['reacao'])) {
+            if (crmEmojiValido($texto) === null) {
+                crmConfigAvisar('erro', 'Para simular uma reação, escreva só o emoji na mensagem (ex.: 👍).', 'simulador');
+            }
+            $contato = $canal === 'whatsapp' ? crmTelefoneParaWhatsapp((string) ($_POST['contato'] ?? '')) : crmSoDigitos((string) ($_POST['contato'] ?? ''));
+            $conversaReacao = $canal === 'whatsapp' ? crmConversaPorTelefone($pdo, $contato) : null;
+            if ($conversaReacao === null && $contato !== '') {
+                $stmt = $pdo->prepare('SELECT * FROM crm_conversas WHERE canal = ? AND contato_externo = ?');
+                $stmt->execute([$canal, $contato]);
+                $conversaReacao = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+            }
+            if ($conversaReacao === null || $conversaReacao['canal'] !== $canal) {
+                crmConfigAvisar('erro', 'Não há conversa deste contato neste canal para reagir.', 'simulador');
+            }
+            $stmt = $pdo->prepare("SELECT id, meta_id FROM crm_mensagens WHERE conversa_id = ? AND tipo NOT IN ('nota', 'sistema') ORDER BY id DESC LIMIT 1");
+            $stmt->execute([$conversaReacao['id']]);
+            $alvo = $stmt->fetch(PDO::FETCH_ASSOC);
+            if (!$alvo) {
+                crmConfigAvisar('erro', 'A conversa ainda não tem mensagem para reagir.', 'simulador');
+            }
+            $alvoMetaId = (string) $alvo['meta_id'];
+            if ($alvoMetaId === '') {
+                // Mensagem enviada no modo de teste não tem id da Meta: ganha um de mentira para a reação achar.
+                $alvoMetaId = 'simulado.' . bin2hex(random_bytes(10));
+                $pdo->prepare('UPDATE crm_mensagens SET meta_id = ?, meta_id_hash = ? WHERE id = ?')
+                    ->execute([$alvoMetaId, crmHashMetaId($canal, $alvoMetaId), $alvo['id']]);
+            }
+            if ($canal === 'whatsapp') {
+                $payload = ['object' => 'whatsapp_business_account', 'entry' => [['id' => $config['wa_waba_id'] ?: '0', 'changes' => [[
+                    'field' => 'messages',
+                    'value' => [
+                        'messaging_product' => 'whatsapp',
+                        'metadata' => ['phone_number_id' => $config['wa_phone_number_id'] ?: 'simulado'],
+                        'contacts' => [['wa_id' => $conversaReacao['contato_externo'], 'profile' => ['name' => $nome]]],
+                        'messages' => [['id' => $idMensagem, 'from' => $conversaReacao['contato_externo'], 'timestamp' => (string) $agora,
+                            'type' => 'reaction', 'reaction' => ['message_id' => $alvoMetaId, 'emoji' => $texto]]],
+                    ],
+                ]]]]];
+            } else {
+                $entrada = $canal === 'messenger' ? ($config['page_id'] ?: '1000000000') : ($config['ig_id'] ?: '1000000001');
+                $payload = ['object' => $canal === 'messenger' ? 'page' : 'instagram', 'entry' => [['id' => $entrada, 'time' => $agora * 1000, 'messaging' => [[
+                    'sender' => ['id' => $conversaReacao['contato_externo']],
+                    'recipient' => ['id' => $entrada],
+                    'timestamp' => $agora * 1000,
+                    'reaction' => ['mid' => $alvoMetaId, 'action' => 'react', 'reaction' => 'other', 'emoji' => $texto],
+                ]]]]];
+            }
+            crmProcessarPayload($pdo, $payload);
+            $_SESSION['crm_aviso'] = ['tipo' => 'ok', 'texto' => 'Reação simulada: ' . $texto];
+            header('Location: crm.php?c=' . (int) $conversaReacao['id']);
+            exit;
         }
 
         if ($canal === 'whatsapp') {
@@ -132,7 +203,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'messaging_product' => 'whatsapp',
                     'metadata' => ['phone_number_id' => $config['wa_phone_number_id'] ?: 'simulado'],
                     'contacts' => [['wa_id' => $de, 'profile' => ['name' => $nome]]],
-                    'messages' => [['id' => $idMensagem, 'from' => $de, 'timestamp' => (string) $agora, 'type' => 'text', 'text' => ['body' => $texto]]],
+                    'messages' => [$arquivoSimulado !== null
+                        ? ['id' => $idMensagem, 'from' => $de, 'timestamp' => (string) $agora, 'type' => $tipoSimulado,
+                            $tipoSimulado => ['id' => 'simulado', 'mime_type' => $mimeSimulado, 'caption' => $texto, 'filename' => (string) ($_FILES['arquivo']['name'] ?? '')]]
+                        : ['id' => $idMensagem, 'from' => $de, 'timestamp' => (string) $agora, 'type' => 'text', 'text' => ['body' => $texto]]],
                 ],
             ]]]]];
         } else {
@@ -145,7 +219,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'sender' => ['id' => $pessoa],
                 'recipient' => ['id' => $entrada],
                 'timestamp' => $agora * 1000,
-                'message' => ['mid' => $idMensagem, 'text' => $texto],
+                'message' => ['mid' => $idMensagem] + ($texto !== '' ? ['text' => $texto] : []) + ($arquivoSimulado !== null ? ['attachments' => [[
+                    'type' => $tipoSimulado === 'document' ? 'file' : ($tipoSimulado === 'sticker' ? 'image' : $tipoSimulado),
+                    'payload' => ['url' => 'https://scontent.xx.fbcdn.net/simulado'] + ($tipoSimulado === 'sticker' ? ['sticker_id' => 369239263222822] : []),
+                ]]] : []),
             ]]]]];
         }
 
@@ -153,6 +230,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $stmt = $pdo->prepare('SELECT conversa_id FROM crm_mensagens WHERE meta_id_hash = ?');
         $stmt->execute([crmHashMetaId($canal, $idMensagem)]);
         $conversaId = (int) $stmt->fetchColumn();
+
+        if ($arquivoSimulado !== null && $conversaId > 0 && crmMidiaGarantirPasta(crmMidiaPasta())) {
+            $stmt = $pdo->prepare("SELECT id FROM crm_mensagens WHERE conversa_id = ? AND tipo = 'midia' ORDER BY id DESC LIMIT 1");
+            $stmt->execute([$conversaId]);
+            $mensagemMidia = (int) $stmt->fetchColumn();
+            if ($mensagemMidia > 0) {
+                file_put_contents(crmMidiaArquivoCache($mensagemMidia), $arquivoSimulado);
+            }
+        }
 
         if ($conversaId > 0 && $nome !== '' && $canal !== 'whatsapp') {
             $pdo->prepare("UPDATE crm_conversas SET nome_contato = ? WHERE id = ? AND nome_contato = ''")->execute([$nome, $conversaId]);
@@ -323,7 +409,7 @@ function crmDinheiro(float $valor): string
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CRM: configurações - Churrascaria Pampulha</title>
-    <link rel="stylesheet" href="style.css?v=20261201-9">
+    <link rel="stylesheet" href="style.css?v=20261201-11">
     <?php include __DIR__ . '/pwa-head.php'; ?>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
@@ -682,7 +768,7 @@ function crmDinheiro(float $valor): string
             <div class="reserva-form-card" id="simulador">
                 <div class="card-header-bar"><i class="fa-solid fa-flask"></i><h3>Simulador de mensagem recebida</h3></div>
                 <p class="crm-ajuda">Cria uma mensagem como se o cliente tivesse escrito, passando pelo mesmo caminho do webhook (sem a assinatura). Serve para testar o CRM antes de conectar a Meta. Escreva "SAIR" para testar o descadastro, ou "Mesa para 6 sábado às 20h" para ver a sugestão de reserva na ficha. Nos modelos com botões enviados no modo de teste, os botões do balão simulam o toque do cliente (ex.: "Confirmar presença" confirma a reserva).</p>
-                <form method="POST" action="crm-configuracoes.php" class="crm-form">
+                <form method="POST" action="crm-configuracoes.php" class="crm-form" enctype="multipart/form-data">
                     <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
                     <input type="hidden" name="acao" value="simular">
                     <div class="crm-form--linha">
@@ -695,7 +781,12 @@ function crmDinheiro(float $valor): string
                         <label class="crm-campo"><span>Telefone (WhatsApp) ou ID (Messenger/Instagram)</span><input type="text" name="contato" maxlength="30" placeholder="(31) 98444-9047"></label>
                         <label class="crm-campo"><span>Nome do perfil</span><input type="text" name="nome" maxlength="200" placeholder="Maria Silva"></label>
                     </div>
-                    <label class="crm-campo"><span>Mensagem</span><textarea name="texto" rows="2" maxlength="4096" required placeholder="Boa noite! Tem mesa para 6 pessoas sábado às 20h?"></textarea></label>
+                    <label class="crm-campo"><span>Mensagem (ou legenda do arquivo)</span><textarea name="texto" rows="2" maxlength="4096" placeholder="Boa noite! Tem mesa para 6 pessoas sábado às 20h?"></textarea></label>
+                    <div class="crm-form--linha">
+                        <label class="crm-campo"><span>Arquivo recebido (opcional): foto, áudio, vídeo ou documento</span><input type="file" name="arquivo" accept="image/*,audio/*,video/*,.pdf,.txt,.doc,.docx,.xls,.xlsx"></label>
+                        <label class="crm-check"><input type="checkbox" name="figurinha" value="1"> É uma figurinha</label>
+                        <label class="crm-check" title="Escreva só o emoji na mensagem. Vale para a última mensagem da conversa deste contato."><input type="checkbox" name="reacao" value="1"> É uma reação (o emoji da mensagem reage à última mensagem da conversa)</label>
+                    </div>
                     <button type="submit" class="btn btn-primary btn-sm"><i class="fa-solid fa-paper-plane"></i>Simular mensagem recebida</button>
                 </form>
                 <form method="POST" action="crm-configuracoes.php" onsubmit="return confirm('Apagar todas as conversas criadas só pelo simulador?')" class="crm-form-separado">

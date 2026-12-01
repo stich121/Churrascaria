@@ -17,6 +17,7 @@ require_once __DIR__ . '/MetaApi.php';
 require_once __DIR__ . '/CrmReservas.php';
 require_once __DIR__ . '/CrmAutomacao.php';
 require_once __DIR__ . '/CrmEnvios.php';
+require_once __DIR__ . '/CrmMidia.php';
 
 const CRM_FUSO = 'America/Sao_Paulo';
 const CRM_JANELA_SEGUNDOS = 86400;          // 24 horas
@@ -24,7 +25,7 @@ const CRM_HUMAN_AGENT_SEGUNDOS = 604800;    // 7 dias
 const CRM_LIMITE_TEXTO_WHATSAPP = 4096;
 const CRM_LIMITE_TEXTO_PAGINA = 2000;
 const CRM_LIMITE_CORPO_WEBHOOK = 2097152;   // 2 MB
-const CRM_VERSAO_BANCO = 2;                 // suba ao mudar tabelas: crmGarantirTabelas() atualiza sozinho
+const CRM_VERSAO_BANCO = 3;                // suba ao mudar tabelas: crmGarantirTabelas() atualiza sozinho
 const CRM_AUTOR_AUTOMATICO = 'CRM (automático)';
 
 const CRM_CANAIS = [
@@ -501,6 +502,10 @@ function crmCriarTabelas(PDO $pdo): void
     crmGarantirColuna($pdo, 'crm_templates', 'mapa_variaveis', 'TEXT NULL');
     crmGarantirColuna($pdo, 'crm_templates', 'exemplo', 'TINYINT(1) NOT NULL DEFAULT 0');
 
+    // Versão 3 (01/12/2026): reações com emoji (do cliente e da equipe) em cada mensagem.
+    crmGarantirColuna($pdo, 'crm_mensagens', 'reacao_cliente', 'VARCHAR(64) NULL');
+    crmGarantirColuna($pdo, 'crm_mensagens', 'reacao_equipe', 'VARCHAR(64) NULL');
+
     // Conversas da versão 1: a última resposta da equipe sai das mensagens já gravadas.
     $pdo->exec(
         "UPDATE crm_conversas c SET ultima_msg_equipe_em = (
@@ -760,7 +765,7 @@ function crmInserirMensagem(PDO $pdo, array $conversa, array $dados): int
 
 function crmPreviaMensagem(array $dados): string
 {
-    $rotulosMidia = ['image' => 'Imagem', 'audio' => 'Áudio', 'video' => 'Vídeo', 'document' => 'Documento', 'file' => 'Arquivo'];
+    $rotulosMidia = CRM_MIDIA_ROTULOS;
     $corpo = trim((string) ($dados['corpo'] ?? ''));
     $prefixo = $dados['direcao'] === 'saida' ? 'Você: ' : '';
 
@@ -1213,7 +1218,14 @@ function crmRegistrarEntradaWhatsapp(PDO $pdo, array $mensagem, array $contatos)
     $de = crmSoDigitos((string) ($mensagem['from'] ?? ''));
     $tipo = (string) ($mensagem['type'] ?? '');
 
-    if ($metaId === '' || $de === '' || $tipo === 'reaction' || crmMensagemJaExiste($pdo, 'whatsapp', $metaId)) {
+    if ($tipo === 'reaction') {
+        // Reação do cliente a uma mensagem da conversa; emoji vazio = tirou a reação.
+        $reacao = is_array($mensagem['reaction'] ?? null) ? $mensagem['reaction'] : [];
+        crmRegistrarReacao($pdo, 'whatsapp', (string) ($reacao['message_id'] ?? ''), (string) ($reacao['emoji'] ?? ''), 'cliente', $de);
+
+        return;
+    }
+    if ($metaId === '' || $de === '' || crmMensagemJaExiste($pdo, 'whatsapp', $metaId)) {
         return;
     }
 
@@ -1235,7 +1247,7 @@ function crmRegistrarEntradaWhatsapp(PDO $pdo, array $mensagem, array $contatos)
     ];
 
     $payload = null; // botão de resposta rápida de um modelo (ex.: "crm:reserva:55:0" no lembrete)
-    $tiposMidia = ['image' => 'image', 'sticker' => 'image', 'audio' => 'audio', 'video' => 'video', 'document' => 'document'];
+    $tiposMidia = ['image' => 'image', 'sticker' => 'sticker', 'audio' => 'audio', 'video' => 'video', 'document' => 'document'];
     if ($tipo === 'text') {
         $dados['corpo'] = crmLimparTexto((string) ($mensagem['text']['body'] ?? ''), 4096);
     } elseif ($tipo === 'button') {
@@ -1250,7 +1262,7 @@ function crmRegistrarEntradaWhatsapp(PDO $pdo, array $mensagem, array $contatos)
         $dados['midia_id'] = mb_substr((string) ($parte['id'] ?? ''), 0, 200);
         $dados['midia_mime'] = mb_substr((string) ($parte['mime_type'] ?? ''), 0, 120);
         $dados['midia_nome'] = $tipo === 'document' ? crmLimparTexto((string) ($parte['filename'] ?? ''), 200) : null;
-        $dados['corpo'] = $tipo === 'audio' ? '' : crmLimparTexto((string) ($parte['caption'] ?? ''), 1024);
+        $dados['corpo'] = in_array($tipo, ['audio', 'sticker'], true) ? '' : crmLimparTexto((string) ($parte['caption'] ?? ''), 1024);
     } elseif ($tipo === 'location' && is_array($mensagem['location'] ?? null)) {
         $lat = (float) ($mensagem['location']['latitude'] ?? 0);
         $lng = (float) ($mensagem['location']['longitude'] ?? 0);
@@ -1309,9 +1321,26 @@ function crmProcessarPagina(PDO $pdo, array $payload, string $canal): void
         }
 
         foreach ($entrada['messaging'] ?? [] as $evento) {
+            if (is_array($evento['reaction'] ?? null)) {
+                // Reação (campo message_reactions). Se quem reagiu foi a própria Página, é da equipe.
+                $reacao = $evento['reaction'];
+                $quem = (string) ($evento['sender']['id'] ?? '');
+                $daPagina = $quem !== '' && $quem === $idEntrada;
+                $pessoa = (string) ($daPagina ? ($evento['recipient']['id'] ?? '') : $quem);
+                $emoji = '';
+                if (($reacao['action'] ?? 'react') !== 'unreact') {
+                    $emoji = (string) ($reacao['emoji'] ?? '');
+                    if ($emoji === '' && ($reacao['reaction'] ?? '') === 'love') {
+                        $emoji = '❤️';
+                    }
+                }
+                crmRegistrarReacao($pdo, $canal, (string) ($reacao['mid'] ?? ''), $emoji, $daPagina ? 'equipe' : 'cliente', $pessoa);
+                continue;
+            }
+
             $mensagem = $evento['message'] ?? null;
             if (!is_array($mensagem) || !empty($mensagem['is_deleted'])) {
-                continue; // entrega, leitura, reação... ficam de fora por enquanto
+                continue; // entrega e leitura ficam de fora por enquanto
             }
 
             $eco = !empty($mensagem['is_echo']);
@@ -1325,7 +1354,7 @@ function crmProcessarPagina(PDO $pdo, array $payload, string $canal): void
                 ? crmDeTimestamp((int) floor(((int) $evento['timestamp']) / 1000))
                 : crmAgora();
 
-            $dados = [
+            $base = [
                 'direcao' => $eco ? 'saida' : 'entrada',
                 'tipo' => 'texto',
                 'corpo' => crmLimparTexto((string) ($mensagem['text'] ?? ''), 4096),
@@ -1335,27 +1364,29 @@ function crmProcessarPagina(PDO $pdo, array $payload, string $canal): void
                 'criado_em' => $quando,
             ];
 
-            $anexo = $mensagem['attachments'][0] ?? null;
-            if ($dados['corpo'] === '' && is_array($anexo)) {
-                $tipoAnexo = (string) ($anexo['type'] ?? '');
-                $url = (string) ($anexo['payload']['url'] ?? '');
-                $tipos = ['image' => 'image', 'video' => 'video', 'audio' => 'audio', 'file' => 'document'];
-                if (isset($tipos[$tipoAnexo]) && $url !== '' && metaHostMidiaPermitido($url)) {
-                    $dados['tipo'] = 'midia';
-                    $dados['midia_tipo'] = $tipos[$tipoAnexo];
-                    $dados['midia_url'] = $url;
-                } else {
-                    $dados['tipo'] = 'nao_suportada';
-                    $dados['corpo'] = 'Tipo: ' . mb_substr($tipoAnexo !== '' ? $tipoAnexo : 'desconhecido', 0, 40);
+            // Texto e cada anexo viram um balão (várias fotos de uma vez chegam juntas no mesmo mid).
+            $itens = $base['corpo'] !== '' ? [$base] : [];
+            $anexos = array_values(array_filter((array) ($mensagem['attachments'] ?? []), 'is_array'));
+            foreach ($anexos as $indice => $anexo) {
+                $dados = crmDadosAnexoPagina($anexo, $base);
+                if ($indice > 0 || $itens !== []) {
+                    $dados['meta_id'] = mb_substr($mid . '#' . ($indice + 1), 0, 500);
                 }
-            } elseif ($dados['corpo'] === '') {
-                $dados['tipo'] = 'nao_suportada';
-                $dados['corpo'] = 'Tipo: desconhecido';
+                $itens[] = $dados;
+            }
+            if ($itens === []) {
+                $itens[] = ['tipo' => 'nao_suportada', 'corpo' => 'Tipo: desconhecido'] + $base;
             }
 
             $nova = !crmConversaExiste($pdo, $canal, $pessoa);
             $conversa = crmObterConversa($pdo, $canal, $pessoa);
-            crmInserirMensagem($pdo, $conversa, $dados);
+            foreach ($itens as $dados) {
+                if ($dados['meta_id'] !== $base['meta_id'] && crmMensagemJaExiste($pdo, $canal, $dados['meta_id'])) {
+                    continue;
+                }
+                crmInserirMensagem($pdo, $conversa, $dados);
+            }
+            $dados = $itens[0];
 
             if ($nova) {
                 crmCompletarPerfilSocial($pdo, $conversa);
@@ -1365,6 +1396,160 @@ function crmProcessarPagina(PDO $pdo, array $payload, string $canal): void
             }
         }
     }
+}
+
+/**
+ * Um anexo do Messenger/Instagram como mensagem. Figurinha do Messenger chega como imagem com sticker_id;
+ * o coração do Instagram chega como like_heart (vira o emoji).
+ */
+function crmDadosAnexoPagina(array $anexo, array $base): array
+{
+    $tipoAnexo = (string) ($anexo['type'] ?? '');
+    $url = (string) ($anexo['payload']['url'] ?? '');
+    $tipos = ['image' => 'image', 'animated_image' => 'image', 'sticker' => 'sticker', 'video' => 'video', 'audio' => 'audio', 'file' => 'document'];
+
+    if ($tipoAnexo === 'like_heart') {
+        return ['tipo' => 'texto', 'corpo' => '❤️'] + $base;
+    }
+    if (isset($tipos[$tipoAnexo]) && $url !== '' && metaHostMidiaPermitido($url)) {
+        $tipo = $tipos[$tipoAnexo];
+        if ($tipo === 'image' && !empty($anexo['payload']['sticker_id'])) {
+            $tipo = 'sticker';
+        }
+
+        return ['tipo' => 'midia', 'corpo' => '', 'midia_tipo' => $tipo, 'midia_url' => $url] + $base;
+    }
+
+    return ['tipo' => 'nao_suportada', 'corpo' => 'Tipo: ' . mb_substr($tipoAnexo !== '' ? $tipoAnexo : 'desconhecido', 0, 40)] + $base;
+}
+
+// ── Reações com emoji ───────────────────────────────────────────────────────────
+
+/**
+ * Um emoji só (com tom de pele, ZWJ, bandeira ou tecla) ou null. Aceita qualquer emoji que o WhatsApp,
+ * o Messenger ou o Instagram mandem, inclusive os mais novos que ainda não estão no seletor.
+ */
+function crmEmojiValido(string $texto): ?string
+{
+    $texto = trim($texto);
+    if ($texto === '' || strlen($texto) > 64 || !mb_check_encoding($texto, 'UTF-8') || mb_strlen($texto, 'UTF-8') > 16) {
+        return null;
+    }
+    // Sem letras, espaços, controles nem caracteres de HTML; precisa de um símbolo (\p{So}) ou ser tecla (1️⃣).
+    if (preg_match('/[\p{L}\s\x{0000}-\x{001F}\x{007F}-\x{009F}<>&"\'\\\\]/u', $texto) === 1
+        || preg_match('/\p{So}|\x{20E3}/u', $texto) !== 1) {
+        return null;
+    }
+
+    return $texto;
+}
+
+/**
+ * Grava a reação na mensagem que a recebeu (achada pelo id da Meta e só se for da mesma pessoa).
+ * $quem: 'cliente' ou 'equipe'; emoji vazio tira a reação. A reação do cliente sobe a conversa na lista
+ * (prévia "Reagiu com 👍"), mas não conta como mensagem não lida nem reabre o prazo de 24 h.
+ */
+function crmRegistrarReacao(PDO $pdo, string $canal, string $metaIdAlvo, string $emoji, string $quem, string $contato): bool
+{
+    if ($metaIdAlvo === '' || !in_array($quem, ['cliente', 'equipe'], true)) {
+        return false;
+    }
+    $valido = $emoji === '' ? null : crmEmojiValido($emoji);
+    if ($emoji !== '' && $valido === null) {
+        return false; // veio algo que não é emoji
+    }
+
+    $stmt = $pdo->prepare(
+        'SELECT m.id, m.conversa_id, c.contato_externo FROM crm_mensagens m JOIN crm_conversas c ON c.id = m.conversa_id
+         WHERE m.meta_id_hash = ?'
+    );
+    $stmt->execute([crmHashMetaId($canal, $metaIdAlvo)]);
+    $alvo = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$alvo || ($contato !== '' && $contato !== (string) $alvo['contato_externo'])) {
+        return false; // mensagem que o CRM não tem (anterior a ele) ou de outra conversa
+    }
+
+    $coluna = $quem === 'cliente' ? 'reacao_cliente' : 'reacao_equipe';
+    $pdo->prepare("UPDATE crm_mensagens SET $coluna = ?, atualizado_em = ? WHERE id = ?")->execute([$valido, crmAgora(), $alvo['id']]);
+
+    if ($quem === 'cliente' && $valido !== null) {
+        $pdo->prepare('UPDATE crm_conversas SET ultima_msg_em = ?, ultima_msg_previa = ? WHERE id = ?')
+            ->execute([crmAgora(), 'Reagiu com ' . $valido, $alvo['conversa_id']]);
+    }
+
+    return true;
+}
+
+/** Em que canais a equipe consegue reagir pela API (o Messenger não deixa a Página reagir). */
+function crmCanalPermiteReacao(string $canal): bool
+{
+    return $canal === 'whatsapp' || $canal === 'instagram';
+}
+
+/**
+ * A equipe reage (ou tira a reação, com $emoji vazio) a uma mensagem da conversa.
+ * WhatsApp: qualquer emoji. Instagram: só ❤️ (limite da API). Messenger: a API não deixa.
+ * Devolve ['ok' => bool, 'erro' => ?string, 'emoji' => ?string].
+ */
+function crmEnviarReacao(PDO $pdo, array $conversa, int $mensagemId, string $emoji, array $autor): array
+{
+    $stmt = $pdo->prepare("SELECT * FROM crm_mensagens WHERE id = ? AND conversa_id = ? AND tipo NOT IN ('nota', 'sistema')");
+    $stmt->execute([$mensagemId, $conversa['id']]);
+    $mensagem = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$mensagem) {
+        return ['ok' => false, 'erro' => 'Mensagem não encontrada.', 'emoji' => null];
+    }
+
+    $emoji = trim($emoji);
+    if ($emoji !== '' && crmEmojiValido($emoji) === null) {
+        return ['ok' => false, 'erro' => 'Escolha um emoji para reagir.', 'emoji' => null];
+    }
+    if (!crmCanalPermiteReacao($conversa['canal'])) {
+        return ['ok' => false, 'erro' => 'O Messenger não deixa a Página reagir a mensagens pela API. Mande o emoji como mensagem.', 'emoji' => null];
+    }
+    if ($conversa['canal'] === 'instagram' && $emoji !== '') {
+        if (!in_array($emoji, ['❤️', '❤'], true)) {
+            return ['ok' => false, 'erro' => 'No Instagram, a API da Meta só deixa reagir com ❤️.', 'emoji' => null];
+        }
+        $emoji = '❤️';
+    }
+    if (!empty($conversa['descadastrado'])) {
+        return ['ok' => false, 'erro' => 'Este contato pediu para não receber mensagens.', 'emoji' => null];
+    }
+    if (crmJanela($conversa)['estado'] !== 'aberta') {
+        return ['ok' => false, 'erro' => 'Só dá para reagir até 24 horas depois da última mensagem do cliente.', 'emoji' => null];
+    }
+    if ($mensagem['status'] === 'falhou') {
+        return ['ok' => false, 'erro' => 'Esta mensagem não foi entregue.', 'emoji' => null];
+    }
+
+    $metaId = (string) $mensagem['meta_id'];
+    if ($metaId === '' || str_starts_with($metaId, 'simulado.')) {
+        $resultado = metaSimularEnvio(); // mensagem de teste: a reação fica só no CRM
+    } elseif ($conversa['canal'] === 'whatsapp') {
+        if ((crmSegundosDesde($mensagem['criado_em']) ?? 0) > 30 * 86400) {
+            return ['ok' => false, 'erro' => 'O WhatsApp só deixa reagir a mensagens dos últimos 30 dias.', 'emoji' => null];
+        }
+        $resultado = metaWaEnviarReacao((string) $conversa['contato_externo'], $metaId, $emoji);
+    } else {
+        // "mid#2": 2ª foto de um mesmo envio do Instagram; a reação vai para o envio inteiro.
+        $resultado = metaInstagramReagir((string) $conversa['contato_externo'], (string) preg_replace('/#\d+$/', '', $metaId), $emoji !== '');
+    }
+
+    if (!$resultado['ok']) {
+        return ['ok' => false, 'erro' => $resultado['erro'], 'emoji' => null];
+    }
+
+    $pdo->prepare('UPDATE crm_mensagens SET reacao_equipe = ?, atualizado_em = ? WHERE id = ?')
+        ->execute([$emoji !== '' ? $emoji : null, crmAgora(), $mensagem['id']]);
+    Logger::audit('crm_reacao_enviada', [
+        'conversa_id' => (int) $conversa['id'],
+        'canal' => $conversa['canal'],
+        'removida' => $emoji === '',
+        'simulado' => $resultado['simulado'],
+    ]);
+
+    return ['ok' => true, 'erro' => null, 'emoji' => $emoji !== '' ? $emoji : null];
 }
 
 function crmConversaExiste(PDO $pdo, string $canal, string $externo): bool

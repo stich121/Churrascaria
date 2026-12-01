@@ -361,8 +361,9 @@ mensagem recebida** (passa pelo mesmo caminho do webhook) e depois **Apagar conv
    → Básico), `META_VERIFY_TOKEN` (invente uma sequência longa), `WA_PHONE_NUMBER_ID`, `WA_WABA_ID`,
    `WA_ACCESS_TOKEN`, `META_PAGE_ID`, `META_PAGE_TOKEN` e, depois do teste da Página, `META_IG_ID`.
 6. **Webhook:** copie a URL em CRM: configurações (`https://SEU-DOMINIO/webhook-meta.php`) e cadastre no app, em
-   WhatsApp → Configuração (campo `messages`) e em Messenger → Configurações (Página: `messages` e `message_echoes`;
-   Instagram: `messages`), com o mesmo token de verificação. Depois clique em **Assinar eventos da Página**.
+   WhatsApp → Configuração (campo `messages`) e em Messenger → Configurações (Página: `messages`, `message_echoes` e
+   `message_reactions`; Instagram: `messages` e `message_reactions`), com o mesmo token de verificação. Depois clique em
+   **Assinar eventos da Página** (ele já pede `message_reactions` também).
 7. **Testar conexão** nos dois cartões, **Sincronizar modelos** e mande uma mensagem de outro celular para conferir.
 8. Instagram: a conta precisa ser **profissional**, ligada à Página, com "Permitir acesso às mensagens" ligado no app
    do Instagram (Configurações → Mensagens).
@@ -394,10 +395,10 @@ o envio de verdade, sem a Meta):
 
 ### O que ficou de fora na primeira fase
 
-Enviar fotos/arquivos pelo CRM, mensagens com botões, respostas automáticas/IA, transferência entre setores, funil de
+Mensagens com botões, respostas automáticas/IA, transferência entre setores, funil de
 eventos/orçamentos, relatórios, mensagens automáticas de reserva (confirmação, lembrete na véspera, aniversário) e acesso
 da equipe. **Lembrete, confirmação pelo botão, parabéns, resposta fora do horário e campanhas entraram na revisão de
-01/12/2026 (abaixo).**
+01/12/2026 (abaixo); envio de fotos, figurinhas e áudios entrou no fim deste README.**
 
 ## 💬 CRM: revisão de 01/12/2026 (reservas, aniversários, envios, automações e interatividade)
 
@@ -729,3 +730,180 @@ simula "número sem WhatsApp" e "limite de envio"):
   as larguras voltaram depois de recarregar; em 1300px larguras grandes salvas encolheram mantendo a conversa com 360px;
   em 1100px o divisor da ficha só aparece com a ficha aberta; em 390px não há divisores nem rolagem lateral. Sem erros no console.
 - **Para pôr no ar:** subir para a `public_html` o `style.css`, o `crm.js` e esses 6 arquivos `.php`.
+
+## 💬 CRM 01/12/2026: figurinhas, fotos e áudios (ver, receber e enviar)
+
+- **Pedido:** ver, receber e enviar figurinhas, imagens e áudios no CRM.
+- **Recebidos (os três canais):**
+  - **Figurinha** agora é um tipo próprio (antes aparecia como foto). Aparece solta, sem balão, como no WhatsApp. No Messenger,
+    a figurinha chega como imagem com `sticker_id` e é reconhecida. O coração do Instagram (`like_heart`) vira ❤️.
+  - **Várias fotos de uma vez** no Messenger/Instagram: antes só a 1ª entrava. Agora cada anexo vira um balão
+    (o id fica `mid#2`, `mid#3`... para não duplicar quando a Meta reenvia).
+  - **Foto:** clique amplia na própria tela, com botões de baixar, abrir em outra aba e fechar (Esc). Ctrl+clique continua
+    abrindo em outra aba.
+  - **Áudio:** botão de velocidade **1× → 1,5× → 2×** (guardada no navegador em `crm:velocidade-audio`), botão de baixar e
+    só um áudio tocando por vez. Enquanto um áudio ou vídeo toca, a atualização automática não redesenha o histórico,
+    para o som não parar.
+  - Se o arquivo não abrir (expirou na Meta ou modo de teste), aparece um aviso no lugar.
+- **Enviar (compositor da conversa):**
+  - **📎 Anexar** foto, vídeo, áudio ou documento. Também dá para **arrastar o arquivo** para a conversa ou **colar** (Ctrl+V)
+    um print ou foto copiada. Antes de enviar aparece uma **prévia** com o tamanho e um X para tirar (ou Esc). O texto
+    digitado vira a **legenda** (WhatsApp: foto, vídeo e documento). No Messenger/Instagram, que não têm legenda, o texto
+    sai logo depois como mensagem.
+  - Uma foto que o canal não aceita é **convertida para JPG no navegador**: WEBP/GIF no WhatsApp ou foto acima do limite.
+    O lado maior fica com até 2560 px.
+  - **🙂 Figurinhas:** um painel com as figurinhas já recebidas ou enviadas, sem repetir as que têm o mesmo conteúdo.
+    Um clique reenvia. Pelo **"Criar de uma imagem"** ou pelo **"Transformar em figurinha"** da prévia, qualquer foto vira
+    figurinha 512×512 com fundo transparente: WEBP de até 100 KB para o WhatsApp e o Messenger, PNG para o Instagram.
+    A API do Messenger e a do Instagram não enviam figurinha de verdade, então nesses canais ela chega como imagem.
+  - **🎤 Gravar áudio:** o microfone aparece no lugar do botão de enviar quando o campo está vazio, como no app do WhatsApp.
+    Enquanto grava, a barra mostra o tempo e o volume, com **lixeira** (Esc) e **"Enviar áudio"** (Enter). O limite é de
+    10 minutos. Na primeira vez, o navegador pede permissão para usar o microfone.
+    - **WhatsApp** só aceita OGG/Opus. O Chrome e o Edge gravam em WebM/Opus, e o `crm-midia.js` **reembala em OGG sem
+      recodificar**, com a mesma qualidade. O Firefox já grava em OGG.
+    - **Messenger e Instagram** recebem **WAV 16 kHz mono**, porque o Instagram não aceita OGG nem WebM, e o MP4 que o
+      Chrome grava tem Opus por dentro. Um minuto de áudio fica com uns 1,9 MB.
+    - **Safari**, que não grava WebM, grava MP4/AAC, aceito nos três canais.
+    - Se o envio falhar, o áudio fica na prévia para ouvir e tentar de novo.
+- **Como sai para a Meta (`lib/MetaApi.php`):**
+  - **WhatsApp:** o arquivo sobe para `/{phone_number_id}/media` (multipart) e a mensagem sai com o id recebido. O tipo
+    pode ser `image`, `sticker`, `audio`, `video` ou `document`.
+  - **Messenger:** o arquivo vai junto na própria chamada `/{page_id}/messages`, em multipart no campo `filedata`.
+  - **Instagram:** a API só aceita um **link**. O arquivo é copiado para `../crm-midia/publico/<48 letras aleatórias>.<ext>`,
+    fora da `public_html`, e a Meta o busca em `crm-arquivo.php?t=...`. Esse endereço é público, porque a Meta não faz
+    login, mas o nome aleatório funciona como senha. Ele vale 24 h, e os arquivos vencidos são apagados no envio seguinte.
+    O endereço do site é descoberto pela própria requisição. Se precisar fixar, use `$CRM_URL_PUBLICA = 'https://seusite.com.br';`
+    no `config.php`.
+  - **Limites e formatos de cada canal** (`crmMidiaRegras()` em `lib/CrmMidia.php`), conferidos no navegador e no servidor:
+
+    | Canal | Foto | Figurinha | Áudio | Vídeo | Documento |
+    |---|---|---|---|---|---|
+    | WhatsApp | JPG/PNG até 5 MB | WEBP 512×512 até 100 KB (animada até 500 KB) | OGG, MP3, M4A, AAC, AMR até 16 MB | MP4/3GP até 16 MB | PDF, TXT, Word, Excel até 25 MB |
+    | Messenger | JPG/PNG/GIF/WEBP até 25 MB | vai como imagem | OGG, MP3, M4A, AAC, WAV até 25 MB | MP4 até 25 MB | até 25 MB |
+    | Instagram | JPG/PNG/GIF até 8 MB | PNG, vai como imagem | M4A, AAC, WAV até 25 MB | MP4 até 25 MB | não aceita |
+
+  - Também existe o limite de upload do PHP do servidor (`upload_max_filesize`/`post_max_size`). O CRM lê esse limite e avisa
+    antes de enviar. O tipo do arquivo é sempre conferido pelo conteúdo (`finfo`), nunca pelo nome.
+  - As regras de envio são as mesmas do texto: o prazo de 24 h (no Messenger/Instagram, depois disso só com HUMAN_AGENT até
+    7 dias) e o bloqueio de quem pediu para sair. Cada envio fica no log de auditoria como `crm_midia_enviada`, com tipo,
+    tamanho e se deu certo, sem o conteúdo.
+- **Cópia dos arquivos:** tudo o que é enviado também fica em `../crm-midia/<id da mensagem>.bin`, fora da `public_html`,
+  para aparecer no histórico. Os arquivos recebidos continuam sendo baixados da Meta na primeira vez que alguém abre.
+- **Simulador** (Configurações > Simulador) agora aceita um **arquivo** (foto, áudio, vídeo ou documento) e tem a opção
+  **"É uma figurinha"**, para testar o recebimento sem a Meta.
+- **Arquivos:**
+  - novos: `lib/CrmMidia.php` (regras, cópia local, envio e figurinhas recentes), `crm-midia.js` (tela) e `crm-arquivo.php`
+    (link do Instagram);
+  - alterados: `lib/MetaApi.php` (multipart e envio de arquivo), `lib/Crm.php` (figurinha e vários anexos no webhook),
+    `lib/CrmTela.php` (balões), `crm.php` (ações `enviar_midia` e `enviar_figurinha`, `?acao=figurinhas` e compositor),
+    `crm.js` (ponte `window.CrmApi`), `crm-midia.php` (usa o `lib/CrmMidia.php`), `crm-configuracoes.php` (simulador) e
+    `style.css`.
+- **Cache:** `style.css?v=20261201-10` nas 6 páginas do CRM, Clientes, Dashboard e Reservas; `crm.js?v=20261201-3` e
+  `crm-midia.js?v=20261201-3` no `crm.php`.
+- **Testes (01/12/2026)**, feitos com MariaDB temporário, servidor PHP local e Chromium:
+  - **Recebimento pelo simulador:** foto, figurinha e áudio OGG no WhatsApp; figurinha e MP3 no Messenger. A figurinha
+    apareceu sem balão e o áudio com velocidade (1,5× aplicado de verdade). A foto ampliou e fechou com Esc.
+  - **Envio em modo de teste:** foto WEBP convertida em JPG com legenda, foto transformada em figurinha WEBP 512×512,
+    MP3 e reenvio de figurinha pelo painel. O painel mostrou só as figurinhas diferentes.
+  - **Gravação:** feita com um microfone simulado no Chromium. A gravação WebM do Chrome virou OGG/Opus válido (o `ffprobe`
+    leu 3,3 s de Opus). No Messenger e no Instagram virou WAV PCM 16 kHz mono.
+  - **Envio para uma Graph API simulada** (local, com credenciais falsas):
+    - WhatsApp: `POST /media` multipart e depois `/messages` com `image`+`caption`, `sticker` e `audio` pelo id;
+    - Messenger: multipart com `filedata`, e a legenda saiu depois como texto;
+    - Instagram: link `https://.../crm-arquivo.php?t=...` para JPG, PNG da figurinha e WAV.
+  - **Instagram:** um OGG escolhido foi recusado já no navegador com "Formato não aceito pelo Instagram".
+  - **`crm-arquivo.php`:** devolveu o arquivo com o nome certo (200, `audio/wav`). Devolveu 404 para `../config.php` e para
+    um nome inexistente. Sem login, `crm-midia.php` e `?acao=figurinhas` redirecionam para o login.
+  - **Celular (390px):** prévia, compositor e painel de figurinhas sem rolagem para o lado.
+  - **Correções durante o teste:**
+    - os áudios sumiam depois de cada atualização da tela, porque o aviso de "indisponível" usava um estado que o navegador
+      tem logo depois de criar o elemento;
+    - no Chrome, a gravação para Messenger/Instagram saía em MP4 com Opus por dentro e passou a sair em WAV.
+- **Não testado:** com a Meta de verdade (faltam conta, número e tokens) e com um microfone de verdade (só simulado).
+- **Para pôr no ar:** subir para a `public_html`:
+  - os arquivos novos `crm-midia.js`, `crm-arquivo.php` e `lib/CrmMidia.php`;
+  - os alterados `crm.php`, `crm.js`, `crm-midia.php`, `crm-configuracoes.php`, `style.css`, `lib/MetaApi.php`, `lib/Crm.php`
+    e `lib/CrmTela.php`;
+  - `clientes.php`, `dashboard.php`, `painel-reservas.php` e `crm-envios.php`, só pela versão nova do CSS.
+  - A pasta `crm-midia/`, ao lado da `public_html`, é criada sozinha. Não há mudança no banco.
+
+## 😀 CRM 01/12/2026: todos os emojis e reações (WhatsApp, Messenger e Instagram)
+
+Pedido: receber e enviar todos os emojis que o WhatsApp, o Instagram e o Messenger têm hoje.
+
+- **Receber:** emoji é texto comum (UTF-8). O banco já era `utf8mb4` e o texto já chegava inteiro. O problema era a
+  **tela**: o Windows não desenha bandeiras (🇧🇷 virava "BR") nem os emojis mais novos. Agora o `crm.php` carrega a fonte
+  **Noto Color Emoji** (Google Fonts). Ela é baixada em partes, só as que a página usa, e passa a valer para a página
+  inteira do CRM: mensagens, lista, ficha e campos.
+  - O `crm-emojis.js` marca cada emoji das mensagens, da lista e do título com `span.crm-emoji`. Isso cobre tom de pele,
+    família (ZWJ), bandeiras, bandeiras de região e teclas (1️⃣). ©, ® e ™ sem o seletor de emoji continuam como texto,
+    como no WhatsApp.
+  - **Mensagem só com 1 a 3 emojis aparece grande**, como no app.
+- **Enviar: seletor de emojis** (botão 🙂 do compositor; as figurinhas passaram para o ícone de nota ao lado):
+  - **1.914 emojis** (Unicode Emoji até a versão 17.0) em 8 abas: Smileys e pessoas, Animais e natureza, Comidas e
+    bebidas, Atividades, Viagens e lugares, Objetos, Símbolos e Bandeiras. Também tem a aba **Recentes**, guardada no
+    navegador.
+  - **Busca em português** (nomes e palavras-chave do CLDR do Unicode, sem acento) mais palavras da churrascaria, por
+    exemplo: joinha, picanha, chopp, parabéns, reserva, endereço, estacionamento, pix.
+  - **Tom de pele** (6 bolinhas) vale para todos os emojis que têm tom e fica guardado.
+  - O painel fica aberto para escolher vários emojis em sequência; Esc fecha. O emoji entra onde estava o cursor.
+- **Atalho `:nome`:** digitar `:joinha`, `:picanha` ou `:brasil` no campo de mensagem sugere até 8 emojis. As setas
+  escolhem, Enter ou Tab usam e Esc fecha. O Enter usa a sugestão e não envia a mensagem.
+- **Reações** (como o "segurar a mensagem" do celular):
+  - **Recebidas:** a reação do cliente aparece embaixo do balão, nos três canais. Ela sobe a conversa na lista com a
+    prévia "Reagiu com 👍", mas não conta como não lida e não reabre o prazo de 24 h. Se o cliente tirar a reação, ela some.
+    Só vale se a mensagem for da mesma pessoa que reagiu.
+  - **Enviadas:** o rostinho ao lado de cada balão abre a barra 👍 ❤️ 😂 😮 😢 🙏. O "+" abre o seletor completo.
+    - Clicar na sua reação (no balão ou de novo na barra) tira a reação.
+    - **WhatsApp:** qualquer emoji, em mensagens de até 30 dias.
+    - **Instagram:** só ❤️, porque a API (`sender_action: react`) só tem "love".
+    - **Messenger:** a API não deixa a Página reagir, então o rostinho não aparece. As reações do cliente aparecem normalmente.
+    - Só dentro das 24 h da última mensagem do cliente, e nunca para quem pediu para sair.
+    - Em mensagem de teste (simulada), a reação fica só no CRM.
+  - Fica no log de auditoria como `crm_reacao_enviada`.
+- **Simulador** (Configurações): a opção nova **"É uma reação"** faz o emoji escrito reagir à última mensagem da conversa
+  daquele contato, para testar sem a Meta.
+- **Banco (versão 3, atualiza sozinho):** as colunas `reacao_cliente` e `reacao_equipe` em `crm_mensagens`.
+- **Webhook:** o WhatsApp manda a reação como mensagem `type: reaction`. Messenger e Instagram mandam o evento `reaction`
+  e precisam do campo **`message_reactions`** assinado no app. O botão "Assinar eventos da Página" já o pede, e o passo 6
+  de "Como conectar à Meta" foi atualizado.
+- **Atualizar a lista de emojis** (quando sair versão nova e os celulares já mostrarem): siga o comando no topo de
+  `ferramentas/gerar-emojis.js` (baixa `emoji-test.txt` do Unicode e os nomes em português do CLDR, e gera o
+  `crm-emojis-dados.js`). Depois suba o `VERSAO_DADOS` no `crm-emojis.js`. A versão 18.0, de 2026, ficou de fora porque a
+  maioria dos celulares e a fonte ainda não a desenham. Emoji mais novo que o cliente mandar chega e é guardado do mesmo
+  jeito; só não está no seletor.
+- **Arquivos:**
+  - novos: `crm-emojis.js` (seletor, `:nome`, reações e desenho), `crm-emojis-dados.js` (lista gerada, ~200 KB, baixada
+    só quando o seletor abre ou alguém digita `:`) e `ferramentas/gerar-emojis.js` (só roda no computador; não precisa ir
+    para o servidor);
+  - alterados: `lib/Crm.php` (reações no webhook, `crmEmojiValido`, `crmRegistrarReacao`, `crmEnviarReacao`, banco v3),
+    `lib/MetaApi.php` (`metaWaEnviarReacao`, `metaInstagramReagir` e `message_reactions` na assinatura), `lib/CrmTela.php`
+    (reações e rostinho nos balões), `crm.php` (ação `reagir`, fonte, botão de emojis e atalho), `crm-configuracoes.php`
+    (simulador) e `style.css`.
+- **Cache:** `style.css?v=20261201-11` nas 6 páginas que o usam; `crm-emojis.js?v=20261201-1`.
+- **Testes (01/12/2026)**, feitos com MariaDB temporário, servidor PHP local, Graph API simulada e Chromium:
+  - Mensagem recebida com 👋🏽 🥩🔥 🇧🇷 👨‍👩‍👧‍👦 1️⃣ e ©: todos os emojis coloridos, inclusive a bandeira (também na lista e na
+    ficha), e o © ficou como texto. Um "😍" sozinho apareceu grande.
+  - **Seletor:**
+    - a busca "picanha" achou 🍖 🥩, e "brasil" achou 🇧🇷;
+    - com o tom 3, "joinha" virou 👍🏽;
+    - os emojis entraram no texto, o microfone deu lugar ao botão de enviar, e a mensagem chegou na API com os emojis
+      certos.
+  - **`:joinh` + Enter** trocou por 👍🏽 e não enviou nada.
+  - **Reações:**
+    - WhatsApp: com ❤️ e com 🤤 (pelo "+") saiu `type: reaction` com o `message_id` certo; tirar a reação saiu com
+      `emoji: ""`;
+    - Instagram: ❤️ saiu como `sender_action: react` com `reaction: love`, e 👍 foi recusado com aviso;
+    - Messenger: sem rostinho, e o envio é recusado.
+  - **Recebimento de reações:**
+    - a reação simulada 🙏🏾 apareceu no balão e na prévia da lista;
+    - as reações do Instagram e do Messenger (`react`/`unreact`) entraram e saíram;
+    - "abc" foi ignorado, e a reação de outro número na mesma mensagem não valeu.
+  - **Celular (390px):** o seletor coube na tela, sem rolagem para o lado. O console não mostrou erros.
+- **Não testado:** com a Meta de verdade (faltam conta, número e tokens).
+- **Para pôr no ar:** subir para a `public_html`:
+  - os novos `crm-emojis.js` e `crm-emojis-dados.js`;
+  - os alterados `crm.php`, `crm-configuracoes.php`, `style.css`, `lib/Crm.php`, `lib/MetaApi.php` e `lib/CrmTela.php`;
+  - `clientes.php`, `dashboard.php`, `painel-reservas.php` e `crm-envios.php`, só pela versão nova do CSS;
+  - se ainda não subiu, os arquivos da etapa de figurinhas, fotos e áudios (seção anterior).
+  - O banco se atualiza sozinho no primeiro acesso.

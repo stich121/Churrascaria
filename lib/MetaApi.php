@@ -55,6 +55,61 @@ function metaRequisicaoUrl(string $metodo, string $url, string $token, ?array $j
     return ['status' => $status, 'corpo' => is_array($corpo) ? $corpo : null];
 }
 
+/**
+ * POST multipart (envio de arquivo). $campos: texto ou ['conteudo' => ..., 'mime' => ..., 'nome' => ...] para o arquivo.
+ * O arquivo vai da memória (CURLStringFile) ou, em PHP antigo, por um arquivo temporário apagado logo depois.
+ */
+function metaRequisicaoMultipart(string $caminho, string $token, array $campos, int $timeout = 60): array
+{
+    if (!function_exists('curl_init')) {
+        return ['status' => 0, 'corpo' => null];
+    }
+
+    $config = crmConfig();
+    $url = $config['graph_base'] . '/' . $config['graph_version'] . '/' . ltrim($caminho, '/');
+    $temporarios = [];
+    $corpo = [];
+    foreach ($campos as $nome => $valor) {
+        if (is_array($valor)) {
+            if (class_exists('CURLStringFile')) {
+                $corpo[$nome] = new CURLStringFile($valor['conteudo'], $valor['nome'], $valor['mime']);
+            } else {
+                $temporario = tempnam(sys_get_temp_dir(), 'crm');
+                file_put_contents($temporario, $valor['conteudo']);
+                $temporarios[] = $temporario;
+                $corpo[$nome] = new CURLFile($temporario, $valor['mime'], $valor['nome']);
+            }
+        } else {
+            $corpo[$nome] = (string) $valor;
+        }
+    }
+
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_FOLLOWLOCATION => false,
+        CURLOPT_CONNECTTIMEOUT => 5,
+        CURLOPT_TIMEOUT => $timeout,
+        CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => $corpo,
+        CURLOPT_PROTOCOLS => CURLPROTO_HTTPS | CURLPROTO_HTTP,
+        CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $token, 'Accept: application/json'],
+    ]);
+    $resposta = curl_exec($ch);
+    $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+    curl_close($ch);
+    foreach ($temporarios as $temporario) {
+        @unlink($temporario);
+    }
+
+    if ($resposta === false) {
+        return ['status' => 0, 'corpo' => null];
+    }
+    $json = json_decode((string) $resposta, true);
+
+    return ['status' => $status, 'corpo' => is_array($json) ? $json : null];
+}
+
 /** Código de erro da Meta (error.code) de uma resposta, se houver. */
 function metaCodigoErro(?array $corpo): ?int
 {
@@ -176,6 +231,19 @@ function metaWaEnviarTexto(string $paraDigitos, string $texto): array
 }
 
 /**
+ * Reação com emoji a uma mensagem da conversa (qualquer emoji). $emoji vazio tira a reação.
+ * A Meta só aceita dentro das 24 h da última mensagem do cliente e para mensagens de até 30 dias.
+ */
+function metaWaEnviarReacao(string $paraDigitos, string $mensagemMetaId, string $emoji): array
+{
+    return metaWaEnviar([
+        'to' => $paraDigitos,
+        'type' => 'reaction',
+        'reaction' => ['message_id' => $mensagemMetaId, 'emoji' => $emoji],
+    ]);
+}
+
+/**
  * Modelo aprovado. $payloads = [índice do botão => texto]: o que volta no webhook quando a pessoa toca
  * num botão de resposta rápida (o CRM usa "crm:reserva:<id>:<índice>" para saber de qual reserva é).
  */
@@ -202,6 +270,38 @@ function metaWaEnviarTemplate(string $paraDigitos, string $nome, string $idioma,
     }
 
     return metaWaEnviar(['to' => $paraDigitos, 'type' => 'template', 'template' => $template]);
+}
+
+/**
+ * Arquivo pelo WhatsApp: sobe para a Meta (/media, devolve um id) e manda a mensagem com esse id.
+ * $tipo: image, sticker, audio, video ou document. A legenda só vale para foto, vídeo e documento.
+ */
+function metaWaEnviarArquivo(string $paraDigitos, string $tipo, string $conteudo, string $mime, string $nome, string $legenda): array
+{
+    $config = crmConfig();
+    if (!crmWhatsappConfigurado()) {
+        return metaSimularEnvio();
+    }
+
+    $subida = metaRequisicaoMultipart($config['wa_phone_number_id'] . '/media', $config['wa_token'], [
+        'messaging_product' => 'whatsapp',
+        'type' => $mime,
+        'file' => ['conteudo' => $conteudo, 'mime' => $mime, 'nome' => $nome],
+    ]);
+    $midiaId = $subida['corpo']['id'] ?? null;
+    if ($subida['status'] < 200 || $subida['status'] >= 300 || !is_string($midiaId) || $midiaId === '') {
+        return metaResultadoEnvio($subida, 'whatsapp'); // falha: vira a frase amigável e o log
+    }
+
+    $parte = ['id' => $midiaId];
+    if ($legenda !== '' && in_array($tipo, ['image', 'video', 'document'], true)) {
+        $parte['caption'] = $legenda;
+    }
+    if ($tipo === 'document') {
+        $parte['filename'] = $nome;
+    }
+
+    return metaWaEnviar(['to' => $paraDigitos, 'type' => $tipo, $tipo => $parte]);
 }
 
 /** Dados do número conectado (nome verificado, número e qualidade) ou ['erro' => ...]. */
@@ -282,6 +382,78 @@ function metaPaginaEnviarTexto(string $destinatario, string $texto, bool $humanA
     return metaResultadoEnvio($resposta, 'pagina');
 }
 
+/**
+ * Reação no Instagram (sender_action react/unreact). A API do Instagram só tem a reação "love" (❤️);
+ * a do Messenger não deixa a Página reagir. A Meta responde só com o recipient_id (sem id de mensagem).
+ */
+function metaInstagramReagir(string $destinatario, string $mensagemMetaId, bool $reagir): array
+{
+    $config = crmConfig();
+    if (!crmPaginaConfigurada()) {
+        return metaSimularEnvio();
+    }
+
+    $payload = [
+        'recipient' => ['id' => $destinatario],
+        'sender_action' => $reagir ? 'react' : 'unreact',
+        'payload' => $reagir ? ['message_id' => $mensagemMetaId, 'reaction' => 'love'] : ['message_id' => $mensagemMetaId],
+    ];
+    $resposta = metaRequisicao('POST', $config['page_id'] . '/messages', $config['page_token'], $payload);
+
+    if ($resposta['status'] >= 200 && $resposta['status'] < 300) {
+        return ['ok' => true, 'id' => null, 'erro' => null, 'simulado' => false, 'codigo' => null, 'http' => $resposta['status']];
+    }
+
+    return metaResultadoEnvio($resposta, 'pagina');
+}
+
+/** Tipo de anexo da Send API (Messenger/Instagram): figurinha vai como imagem e documento como file. */
+function metaPaginaTipoAnexo(string $tipo): string
+{
+    return ['image' => 'image', 'sticker' => 'image', 'audio' => 'audio', 'video' => 'video'][$tipo] ?? 'file';
+}
+
+/** Arquivo pelo Messenger, enviado junto na mesma chamada (multipart, campo filedata). */
+function metaPaginaEnviarArquivo(string $destinatario, string $tipo, string $conteudo, string $mime, string $nome, bool $humanAgent): array
+{
+    $config = crmConfig();
+    if (!crmPaginaConfigurada()) {
+        return metaSimularEnvio();
+    }
+
+    $campos = [
+        'recipient' => json_encode(['id' => $destinatario]),
+        'messaging_type' => $humanAgent ? 'MESSAGE_TAG' : 'RESPONSE',
+        'message' => json_encode(['attachment' => ['type' => metaPaginaTipoAnexo($tipo), 'payload' => ['is_reusable' => false]]]),
+        'filedata' => ['conteudo' => $conteudo, 'mime' => $mime, 'nome' => $nome],
+    ];
+    if ($humanAgent) {
+        $campos['tag'] = 'HUMAN_AGENT';
+    }
+
+    return metaResultadoEnvio(metaRequisicaoMultipart($config['page_id'] . '/messages', $config['page_token'], $campos), 'pagina');
+}
+
+/** Arquivo pelo Instagram: a Meta busca o arquivo no link (público, de uso temporário). */
+function metaPaginaEnviarArquivoPorLink(string $destinatario, string $tipo, string $url, bool $humanAgent): array
+{
+    $config = crmConfig();
+    if (!crmPaginaConfigurada()) {
+        return metaSimularEnvio();
+    }
+
+    $payload = [
+        'recipient' => ['id' => $destinatario],
+        'messaging_type' => $humanAgent ? 'MESSAGE_TAG' : 'RESPONSE',
+        'message' => ['attachment' => ['type' => metaPaginaTipoAnexo($tipo), 'payload' => ['url' => $url]]],
+    ];
+    if ($humanAgent) {
+        $payload['tag'] = 'HUMAN_AGENT';
+    }
+
+    return metaResultadoEnvio(metaRequisicao('POST', $config['page_id'] . '/messages', $config['page_token'], $payload, 60), 'pagina');
+}
+
 /** Nome da Página e o Instagram profissional ligado a ela, ou ['erro' => ...]. */
 function metaPaginaInfo(): array
 {
@@ -300,7 +472,7 @@ function metaPaginaAssinarApp(): array
 {
     $config = crmConfig();
     $resposta = metaRequisicao('POST', $config['page_id'] . '/subscribed_apps', $config['page_token'], [
-        'subscribed_fields' => ['messages', 'message_echoes'],
+        'subscribed_fields' => ['messages', 'message_echoes', 'message_reactions'],
     ], 10);
 
     if ($resposta['status'] === 200 && ($resposta['corpo']['success'] ?? false) === true) {

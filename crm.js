@@ -288,6 +288,11 @@
     }
 
     function enviarTexto() {
+        // Com um arquivo escolhido, o texto vira a legenda e quem envia é o crm-midia.js.
+        if (window.CrmMidia && window.CrmMidia.temAnexo()) {
+            window.CrmMidia.enviar();
+            return;
+        }
         if (!formEnvio || !texto || enviando) return;
         var conteudo = texto.value.trim();
         if (conteudo === '') return;
@@ -729,10 +734,13 @@
             lista.innerHTML = dados.lista;
             lista.scrollTop = rolagemLista;
         }
-        if (mensagens && dados.mensagens !== '' && mensagens.getAttribute('data-assinatura') !== dados.assinaturaMensagens) {
+        // Áudio ou vídeo tocando: não troca o histórico agora (cortaria o som); tenta na próxima atualização.
+        var tocando = window.CrmMidia && window.CrmMidia.tocando();
+        if (mensagens && !tocando && dados.mensagens !== '' && mensagens.getAttribute('data-assinatura') !== dados.assinaturaMensagens) {
             mensagens.setAttribute('data-assinatura', dados.assinaturaMensagens);
             var estavaNoFim = pertoDoFim();
             mensagens.innerHTML = dados.mensagens;
+            if (window.CrmMidia) window.CrmMidia.depoisDeAtualizar();
             if (estavaNoFim) rolarParaFim();
         }
 
@@ -994,4 +1002,15 @@
         if (window.ResizeObserver) new ResizeObserver(agendar).observe(layout);
         if (window.MutationObserver) new MutationObserver(agendar).observe(layout, { attributes: true, attributeFilter: ['class'] });
     })();
+
+    // Funções usadas pelo crm-midia.js (fotos, figurinhas e áudios).
+    window.CrmApi = {
+        postar: postar,
+        avisar: avisar,
+        atualizar: function () { atualizar(true); },
+        criarBalaoPendente: criarBalaoPendente,
+        salvarRascunho: salvarRascunho,
+        ajustarAltura: ajustarAltura,
+        atualizarContador: atualizarContador
+    };
 })();

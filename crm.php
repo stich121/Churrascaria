@@ -149,8 +149,35 @@ if (($_GET['acao'] ?? '') === 'buscar_clientes') {
     exit;
 }
 
+// Figurinhas já recebidas ou enviadas (painel de figurinhas do compositor).
+if (($_GET['acao'] ?? '') === 'figurinhas') {
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
+    echo json_encode(crmFigurinhasRecentes($pdo));
+    exit;
+}
+
+/** Maior arquivo que o PHP deste servidor aceita num envio (upload_max_filesize e post_max_size). */
+function crmLimiteUpload(): int
+{
+    $bytes = function (string $valor): int {
+        $valor = trim($valor);
+        $numero = (int) $valor;
+        $unidade = strtolower(substr($valor, -1));
+
+        return $numero * (['g' => 1073741824, 'm' => 1048576, 'k' => 1024][$unidade] ?? 1);
+    };
+    $limites = array_filter([$bytes((string) ini_get('upload_max_filesize')), $bytes((string) ini_get('post_max_size'))]);
+
+    return $limites !== [] ? min($limites) : 2 * 1048576;
+}
+
 // ── Ações (POST) ────────────────────────────────────────────────────────────────
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    // Arquivo maior que o post_max_size: o PHP descarta o formulário inteiro (até o token).
+    if ($_POST === [] && (int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) {
+        crmResponder(false, 'Arquivo grande demais para o servidor (máximo ' . crmMidiaTamanho(crmLimiteUpload()) . ').', 'crm.php', $ajax);
+    }
     verificarCsrf();
     $acao = (string) ($_POST['acao'] ?? '');
     $conversaId = (int) ($_POST['conversa_id'] ?? 0);
@@ -198,6 +225,40 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $_SESSION['crm_rascunho'] = [(int) $conversa['id'], $texto];
             }
             crmResponder($resultado['ok'], $resultado['ok'] ? null : $resultado['erro'], $voltar, $ajax);
+            // no break: crmResponder() termina a requisição
+
+        case 'enviar_midia':
+            $arquivo = $_FILES['arquivo'] ?? null;
+            $erroUpload = is_array($arquivo) ? (int) $arquivo['error'] : UPLOAD_ERR_NO_FILE;
+            if ($erroUpload === UPLOAD_ERR_INI_SIZE || $erroUpload === UPLOAD_ERR_FORM_SIZE) {
+                crmResponder(false, 'Arquivo grande demais para o servidor (máximo ' . crmMidiaTamanho(crmLimiteUpload()) . ').', $voltar, $ajax);
+            }
+            if ($erroUpload !== UPLOAD_ERR_OK || !is_uploaded_file((string) $arquivo['tmp_name'])) {
+                crmResponder(false, 'Escolha um arquivo para enviar.', $voltar, $ajax);
+            }
+            $tipoPedido = in_array($_POST['tipo'] ?? '', ['sticker', 'voz'], true) ? $_POST['tipo'] : 'auto';
+            $resultado = crmEnviarMidia($pdo, $conversa, (string) file_get_contents((string) $arquivo['tmp_name']),
+                (string) $arquivo['name'], $tipoPedido, (string) ($_POST['texto'] ?? ''), $autor);
+            crmResponder($resultado['ok'], $resultado['erro'], $voltar, $ajax);
+            // no break: crmResponder() termina a requisição
+
+        case 'enviar_figurinha':
+            // Reenvia uma figurinha que já está no CRM (recebida ou enviada antes).
+            $stmt = $pdo->prepare("SELECT * FROM crm_mensagens WHERE id = ? AND tipo = 'midia' AND midia_tipo = 'sticker'");
+            $stmt->execute([(int) ($_POST['figurinha_id'] ?? 0)]);
+            $origem = $stmt->fetch(PDO::FETCH_ASSOC);
+            $conteudo = $origem ? crmMidiaConteudo($origem) : null;
+            if ($conteudo === null) {
+                crmResponder(false, 'Não foi possível abrir esta figurinha (expirou na Meta ou o CRM está em modo de teste).', $voltar, $ajax);
+            }
+            $resultado = crmEnviarMidia($pdo, $conversa, $conteudo, 'figurinha.webp', 'sticker', '', $autor);
+            crmResponder($resultado['ok'], $resultado['erro'], $voltar, $ajax);
+            // no break: crmResponder() termina a requisição
+
+        case 'reagir':
+            // Reação com emoji a uma mensagem (emoji vazio tira a reação da equipe).
+            $resultado = crmEnviarReacao($pdo, $conversa, (int) ($_POST['mensagem_id'] ?? 0), (string) ($_POST['emoji'] ?? ''), $autor);
+            crmResponder($resultado['ok'], $resultado['ok'] ? null : $resultado['erro'], $voltar, $ajax, ['emoji' => $resultado['emoji']]);
             // no break: crmResponder() termina a requisição
 
         case 'enviar_template':
@@ -661,7 +722,7 @@ if ($parcial) {
     header('Content-Type: application/json; charset=utf-8');
     header('Cache-Control: no-store');
     $htmlLista = crmTelaLista($conversas, $etiquetasPorConversa, $conversaAtual ? $conversaAtualId : null, $filtros, $reservasProximas);
-    $htmlMensagens = $conversaAtual !== null ? crmTelaMensagens($mensagens) : '';
+    $htmlMensagens = $conversaAtual !== null ? crmTelaMensagens($mensagens, (string) $conversaAtual['canal']) : '';
     echo json_encode([
         'lista' => $htmlLista,
         'assinaturaLista' => md5($htmlLista),
@@ -806,6 +867,8 @@ $configJs = [
     'csrf' => csrfToken(),
     'modeloRetomar' => $templateRetomar !== null ? (int) $templateRetomar['id'] : null,
     'limite' => ($conversaAtual['canal'] ?? '') === 'whatsapp' ? CRM_LIMITE_TEXTO_WHATSAPP : CRM_LIMITE_TEXTO_PAGINA,
+    'limiteUpload' => crmLimiteUpload(),
+    'regrasMidia' => $conversaAtual !== null ? array_map(fn ($regra) => ['mimes' => $regra[0], 'maximo' => $regra[1]], crmMidiaRegras($conversaAtual['canal'])) : null,
 ];
 ?>
 <!DOCTYPE html>
@@ -814,9 +877,13 @@ $configJs = [
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title><?= $contadores['naoLidas'] > 0 ? '(' . $contadores['naoLidas'] . ') ' : '' ?>CRM - Churrascaria Pampulha</title>
-    <link rel="stylesheet" href="style.css?v=20261201-9">
+    <link rel="stylesheet" href="style.css?v=20261201-11">
     <?php include __DIR__ . '/pwa-head.php'; ?>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <?php // Emojis coloridos iguais em qualquer computador (o Windows não desenha bandeiras nem os emojis novos). ?>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Color+Emoji&display=swap">
 </head>
 <body class="pagina-crm">
     <?php include __DIR__ . '/menu-funcionario.php'; ?>
@@ -840,6 +907,7 @@ $configJs = [
                     <li><kbd>Ctrl</kbd> + <kbd>K</kbd> buscar conversa</li>
                     <li><kbd>Alt</kbd> + <kbd>↓</kbd> / <kbd>↑</kbd> próxima / anterior</li>
                     <li><kbd>Alt</kbd> + <kbd>A</kbd> primeira conversa aguardando</li>
+                    <li><kbd>:</kbd> + nome (ex.: <kbd>:joinha</kbd>) sugere emojis</li>
                     <li><kbd>Enter</kbd> envia · <kbd>Shift</kbd> + <kbd>Enter</kbd> quebra a linha</li>
                     <li><kbd>/</kbd> no começo da mensagem: respostas rápidas</li>
                     <li><kbd>Esc</kbd> fecha listas e a ficha</li>
@@ -1007,7 +1075,7 @@ $configJs = [
                             </div>
                         </div>
 
-                        <?php $htmlMensagens = crmTelaMensagens($mensagens); ?>
+                        <?php $htmlMensagens = crmTelaMensagens($mensagens, (string) $conversaAtual['canal']); ?>
                         <div id="crm-mensagens" class="crm-mensagens" aria-live="polite" data-assinatura="<?= md5($htmlMensagens) ?>">
                             <?= $htmlMensagens ?>
                         </div>
@@ -1036,17 +1104,46 @@ $configJs = [
                                 <?php endif; ?>
 
                                 <?php if ($janelaAtual['estado'] !== 'fechada'): ?>
-                                    <form method="POST" action="crm.php" class="crm-form-envio" id="crm-form-envio">
+                                    <?php // Arquivo escolhido (foto, figurinha, áudio, vídeo, documento): prévia antes de enviar (crm.js). ?>
+                                    <div class="crm-anexo-previa" id="crm-anexo-previa" hidden aria-live="polite"></div>
+                                    <div class="crm-gravacao" id="crm-gravacao" hidden role="status" aria-live="polite">
+                                        <button type="button" class="crm-botao-ferramenta crm-gravacao-descartar" id="crm-gravacao-descartar" title="Descartar o áudio (Esc)" aria-label="Descartar o áudio"><i class="fa-solid fa-trash-can"></i></button>
+                                        <span class="crm-gravacao-ponto" aria-hidden="true"></span>
+                                        <span class="crm-gravacao-tempo" id="crm-gravacao-tempo">0:00</span>
+                                        <span class="crm-gravacao-onda" id="crm-gravacao-onda" aria-hidden="true"></span>
+                                        <button type="button" class="btn btn-primary btn-sm crm-gravacao-enviar" id="crm-gravacao-enviar" title="Parar e enviar (Enter)"><i class="fa-solid fa-paper-plane"></i> Enviar áudio</button>
+                                    </div>
+                                    <form method="POST" action="crm.php" class="crm-form-envio" id="crm-form-envio" enctype="multipart/form-data">
                                         <input type="hidden" name="acao" value="enviar_texto">
                                         <?= crmCamposConversa($conversaAtual, $filtros) ?>
                                         <div class="crm-respostas-rapidas" id="crm-respostas-rapidas" hidden role="listbox" aria-label="Respostas rápidas"></div>
-                                        <button type="button" class="crm-botao-ferramenta" id="crm-botao-respostas" title="Respostas rápidas (/)" aria-label="Respostas rápidas"><i class="fa-solid fa-bolt"></i></button>
+                                        <div class="crm-figurinhas" id="crm-figurinhas" hidden role="dialog" aria-label="Figurinhas">
+                                            <div class="crm-figurinhas-topo">
+                                                <strong><i class="fa-regular fa-note-sticky"></i> Figurinhas</strong>
+                                                <button type="button" class="crm-link-botao" id="crm-criar-figurinha"><i class="fa-solid fa-wand-magic-sparkles"></i> Criar de uma imagem</button>
+                                            </div>
+                                            <div class="crm-figurinhas-grade" id="crm-figurinhas-grade"></div>
+                                            <?php if ($conversaAtual['canal'] !== 'whatsapp'): ?>
+                                                <p class="crm-ajuda">No <?= e(CRM_CANAIS[$conversaAtual['canal']]) ?> a figurinha chega como imagem (a API da Meta não envia figurinha por aqui).</p>
+                                            <?php endif; ?>
+                                        </div>
+                                        <div class="crm-ferramentas">
+                                            <button type="button" class="crm-botao-ferramenta" id="crm-botao-respostas" title="Respostas rápidas (/)" aria-label="Respostas rápidas"><i class="fa-solid fa-bolt"></i></button>
+                                            <button type="button" class="crm-botao-ferramenta" id="crm-botao-anexo" title="Enviar foto, vídeo, áudio ou documento (ou arraste/cole na conversa)" aria-label="Anexar arquivo"><i class="fa-solid fa-paperclip"></i></button>
+                                            <button type="button" class="crm-botao-ferramenta" id="crm-botao-emojis" title="Emojis (ou digite : e o nome, ex.: :joinha)" aria-label="Emojis" aria-expanded="false" aria-controls="crm-emojis"><i class="fa-regular fa-face-smile"></i></button>
+                                            <button type="button" class="crm-botao-ferramenta" id="crm-botao-figurinhas" title="Figurinhas" aria-label="Figurinhas" aria-expanded="false" aria-controls="crm-figurinhas"><i class="fa-regular fa-note-sticky"></i></button>
+                                        </div>
+                                        <input type="file" name="arquivo" id="crm-arquivo" class="sr-only" tabindex="-1"
+                                               accept="image/*,audio/*,video/mp4,video/3gpp<?= isset(crmMidiaRegras($conversaAtual['canal'])['document']) ? ',.pdf,.txt,.doc,.docx,.xls,.xlsx' : '' ?>">
+                                        <input type="file" id="crm-arquivo-figurinha" class="sr-only" tabindex="-1" accept="image/*">
+                                        <input type="hidden" name="tipo" id="crm-tipo-arquivo" value="auto">
                                         <textarea name="texto" id="crm-texto" rows="2" maxlength="<?= (int) $configJs['limite'] ?>"
                                                   placeholder="Escreva a mensagem" required aria-describedby="crm-dica-envio"><?= e($rascunho) ?></textarea>
+                                        <button type="button" class="crm-botao-ferramenta crm-botao-microfone" id="crm-botao-microfone" title="Gravar áudio" aria-label="Gravar áudio" hidden><i class="fa-solid fa-microphone"></i></button>
                                         <button type="submit" class="btn btn-primary btn-sm crm-botao-enviar" title="Enviar (Enter)"><i class="fa-solid fa-paper-plane"></i><span class="sr-only">Enviar</span></button>
                                     </form>
                                     <div class="crm-compositor-rodape">
-                                        <span id="crm-dica-envio">Enter envia · Shift+Enter quebra linha · <kbd>/</kbd> respostas rápidas</span>
+                                        <span id="crm-dica-envio">Enter envia · Shift+Enter quebra linha · <kbd>/</kbd> respostas rápidas · <kbd>:</kbd> emojis · arraste ou cole fotos</span>
                                         <span class="crm-contador-caracteres" id="crm-contador" hidden></span>
                                     </div>
                                 <?php endif; ?>
@@ -1375,7 +1472,9 @@ $configJs = [
     <div class="crm-toasts" id="crm-toasts" aria-live="polite"></div>
 
     <script>window.CrmConfig = <?= json_encode($configJs, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;</script>
-    <script src="crm.js?v=20261201-2"></script>
+    <script src="crm.js?v=20261201-3"></script>
+    <script src="crm-midia.js?v=20261201-3"></script>
+    <script src="crm-emojis.js?v=20261201-1"></script>
     <?php renderizarControleSessao(); ?>
 </body>
 </html>

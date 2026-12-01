@@ -181,15 +181,24 @@ function crmMidiaMensagem(array $mensagem): string
 {
     $url = 'crm-midia.php?m=' . (int) $mensagem['id'];
     $tipo = (string) $mensagem['midia_tipo'];
+    $deQuem = $mensagem['direcao'] === 'saida' ? 'enviada' : 'recebida';
+    $indisponivel = 'expirou na Meta ou o CRM está em modo de teste';
 
+    if ($tipo === 'sticker') {
+        return '<img src="' . e($url) . '" class="crm-figurinha" alt="Figurinha ' . $deQuem . '" loading="lazy" width="150" height="150"'
+            . ' data-falha="Figurinha indisponível (' . $indisponivel . ')">';
+    }
     if ($tipo === 'image') {
-        return '<a href="' . e($url) . '" target="_blank" rel="noopener" class="crm-midia-imagem"><img src="' . e($url) . '" alt="Imagem enviada pelo contato" loading="lazy" onerror="this.parentNode.textContent = \'Imagem indisponível (expirou na Meta ou o CRM está em modo de teste).\'"></a>';
+        return '<a href="' . e($url) . '" target="_blank" rel="noopener" class="crm-midia-imagem" data-ampliar title="Clique para ampliar">'
+            . '<img src="' . e($url) . '" alt="Imagem ' . $deQuem . '" loading="lazy" data-falha="Imagem indisponível (' . $indisponivel . ')"></a>';
     }
     if ($tipo === 'audio') {
-        return '<audio controls preload="none" src="' . e($url) . '"></audio>';
+        return '<div class="crm-audio"><audio controls preload="metadata" src="' . e($url) . '" data-falha="Áudio indisponível (' . $indisponivel . ')"></audio>'
+            . '<button type="button" class="crm-audio-velocidade" data-velocidade title="Velocidade do áudio">1×</button>'
+            . '<a href="' . e($url . '&baixar=1') . '" class="crm-audio-baixar" title="Baixar o áudio"><i class="fa-solid fa-download" aria-hidden="true"></i><span class="sr-only">Baixar o áudio</span></a></div>';
     }
     if ($tipo === 'video') {
-        return '<video controls preload="none" src="' . e($url) . '"></video>';
+        return '<video controls preload="metadata" src="' . e($url) . '" data-falha="Vídeo indisponível (' . $indisponivel . ')"></video>';
     }
 
     $nome = trim((string) $mensagem['midia_nome']) !== '' ? $mensagem['midia_nome'] : 'Documento';
@@ -225,9 +234,39 @@ function crmBotoesMensagem(array $mensagem): string
     return $html . '</div>';
 }
 
-/** O histórico da conversa (balões), do mais antigo para o mais novo. */
-function crmTelaMensagens(array $mensagens): string
+/**
+ * Reações do cliente e da equipe embaixo do balão. A da equipe é um botão que tira a reação
+ * (só nos canais em que a API deixa reagir).
+ */
+function crmReacoesMensagem(array $mensagem, bool $podeReagir): string
 {
+    $cliente = (string) ($mensagem['reacao_cliente'] ?? '');
+    $equipe = (string) ($mensagem['reacao_equipe'] ?? '');
+    if ($cliente === '' && $equipe === '') {
+        return '';
+    }
+
+    $html = '<div class="crm-reacoes">';
+    if ($cliente !== '') {
+        $html .= '<span class="crm-reacao" title="Reação do contato">' . e($cliente) . '</span>';
+    }
+    if ($equipe !== '') {
+        $html .= $podeReagir
+            ? '<button type="button" class="crm-reacao crm-reacao--equipe" data-tirar-reacao="' . (int) $mensagem['id'] . '" title="Sua reação (clique para tirar)">' . e($equipe) . '</button>'
+            : '<span class="crm-reacao crm-reacao--equipe" title="Reação da equipe">' . e($equipe) . '</span>';
+    }
+
+    return $html . '</div>';
+}
+
+/**
+ * O histórico da conversa (balões), do mais antigo para o mais novo. $canal liga o botão de reagir
+ * (WhatsApp e Instagram; o Messenger não deixa a Página reagir pela API).
+ */
+function crmTelaMensagens(array $mensagens, string $canal = ''): string
+{
+    $podeReagir = crmCanalPermiteReacao($canal);
+
     if ($mensagens === []) {
         return '<p class="crm-vazio">Nenhuma mensagem nesta conversa.</p>';
     }
@@ -261,7 +300,9 @@ function crmTelaMensagens(array $mensagens): string
 
         $saida = $mensagem['direcao'] === 'saida';
         $html .= '<div class="crm-msg ' . ($saida ? 'crm-msg--saida' : 'crm-msg--entrada') . ($mensagem['status'] === 'falhou' ? ' crm-msg--falhou' : '')
-            . (!empty($mensagem['automatica']) ? ' crm-msg--automatica' : '') . '" data-mensagem="' . (int) $mensagem['id'] . '">';
+            . (!empty($mensagem['automatica']) ? ' crm-msg--automatica' : '')
+            . ($mensagem['tipo'] === 'midia' && $mensagem['midia_tipo'] === 'sticker' ? ' crm-msg--figurinha' : '')
+            . (!empty($mensagem['reacao_cliente']) || !empty($mensagem['reacao_equipe']) ? ' crm-msg--reagida' : '') . '" data-mensagem="' . (int) $mensagem['id'] . '">';
 
         $rotulos = [];
         if ($mensagem['tipo'] === 'template') {
@@ -302,6 +343,11 @@ function crmTelaMensagens(array $mensagens): string
         }
 
         $html .= '<div class="crm-msg-rodape">' . e($hora) . ($saida ? ' ' . crmStatusMensagem($mensagem) : '') . '</div>';
+        $html .= crmReacoesMensagem($mensagem, $podeReagir);
+        if ($podeReagir && $mensagem['status'] !== 'falhou' && $mensagem['tipo'] !== 'nao_suportada') {
+            $html .= '<button type="button" class="crm-reagir" data-reagir="' . (int) $mensagem['id'] . '" title="Reagir com emoji" aria-label="Reagir com emoji">'
+                . '<i class="fa-regular fa-face-smile" aria-hidden="true"></i></button>';
+        }
         $html .= '</div>';
     }
 
