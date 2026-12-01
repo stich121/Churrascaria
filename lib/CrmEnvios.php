@@ -14,6 +14,8 @@
 const CRM_TIPOS_ENVIO = [
     'lembrete' => 'Lembrete de reserva',
     'aniversario' => 'Parabéns de aniversário',
+    'pesquisa' => 'Pesquisa de satisfação',
+    'retorno' => 'Recuperar quem sumiu',
     'campanha' => 'Campanha',
 ];
 
@@ -76,6 +78,26 @@ const CRM_MODELOS_EXEMPLO = [
         'finalidade' => 'retomar',
         'corpo' => 'Olá, {{1}}! Aqui é da {{2}}. Vimos sua mensagem e queremos continuar seu atendimento. Podemos ajudar?',
         'botoes' => [['tipo' => 'QUICK_REPLY', 'texto' => 'Sim, pode continuar']],
+        'mapa' => ['primeiro_nome', 'churrascaria'],
+    ],
+    [
+        'nome' => 'pesquisa_satisfacao',
+        'categoria' => 'UTILITY',
+        'finalidade' => 'pesquisa',
+        'corpo' => "Olá, {{1}}! Obrigado pela visita à {{2}}. Como foi sua experiência com a gente?",
+        'botoes' => [
+            ['tipo' => 'QUICK_REPLY', 'texto' => 'Ótimo'],
+            ['tipo' => 'QUICK_REPLY', 'texto' => 'Bom'],
+            ['tipo' => 'QUICK_REPLY', 'texto' => 'Precisa melhorar'],
+        ],
+        'mapa' => ['primeiro_nome', 'churrascaria'],
+    ],
+    [
+        'nome' => 'saudade_retorno',
+        'categoria' => 'MARKETING',
+        'finalidade' => 'retorno',
+        'corpo' => "Olá, {{1}}! Faz tempo que não te vemos na {{2}} e estamos com saudade. Venha aproveitar nosso rodízio novamente!",
+        'botoes' => [['tipo' => 'QUICK_REPLY', 'texto' => 'Quero reservar']],
         'mapa' => ['primeiro_nome', 'churrascaria'],
     ],
 ];
@@ -590,6 +612,105 @@ function crmDestinosCampanha(PDO $pdo, array $filtro): array
 }
 
 /**
+ * Público pronto "Recuperar quem sumiu": clientes com reserva anterior que não reservam há mais de $dias dias
+ * (ou quem nunca reservou, quando $incluirNunca = true). Mostra a data da última reserva, há quantos dias
+ * sumiu e quantas vezes já veio, ordenado por quem veio mais vezes / está sumido há mais tempo.
+ */
+function crmDestinosRetorno(PDO $pdo, int $dias, ?string $casa, bool $incluirNunca = false): array
+{
+    $dias = max(7, min(3650, $dias));
+    $hojeDt = crmAgoraDt()->setTime(0, 0);
+    $limite = (clone $hojeDt)->modify('-' . $dias . ' days')->format('Y-m-d');
+
+    $statsPorChave = [];
+    try {
+        $sqlRes = "SELECT telefone, MAX(data_reserva) AS ultima, COUNT(*) AS total
+                   FROM reservas WHERE status_reserva = 'Reservado'
+                   GROUP BY telefone";
+        foreach ($pdo->query($sqlRes)->fetchAll(PDO::FETCH_ASSOC) as $linha) {
+            $chave = crmChaveTelefone((string) $linha['telefone']);
+            if ($chave === null) {
+                continue;
+            }
+            if (!isset($statsPorChave[$chave])) {
+                $statsPorChave[$chave] = ['ultima' => (string) $linha['ultima'], 'total' => (int) $linha['total']];
+            } else {
+                $statsPorChave[$chave]['total'] += (int) $linha['total'];
+                if ($linha['ultima'] > $statsPorChave[$chave]['ultima']) {
+                    $statsPorChave[$chave]['ultima'] = (string) $linha['ultima'];
+                }
+            }
+        }
+    } catch (PDOException $e) {
+    }
+
+    // Último envio de retorno por telefone (só para avisar se já recebeu nos últimos 60 dias).
+    $retornoRecente = [];
+    try {
+        $limiteRecente = (clone $hojeDt)->modify('-60 days')->format('Y-m-d 00:00:00');
+        $stmtRec = $pdo->prepare("SELECT telefone, MAX(enviado_em) AS em FROM crm_envios WHERE tipo = 'retorno' AND status = 'enviado' AND enviado_em >= ? GROUP BY telefone");
+        $stmtRec->execute([$limiteRecente]);
+        foreach ($stmtRec->fetchAll(PDO::FETCH_ASSOC) as $linha) {
+            $chave = crmChaveTelefone((string) $linha['telefone']);
+            if ($chave !== null) {
+                $retornoRecente[$chave] = (string) $linha['em'];
+            }
+        }
+    } catch (PDOException $e) {
+    }
+
+    $descadastrados = crmChavesDescadastradas($pdo);
+    $conversas = crmConversasPorChave($pdo);
+    $clientes = array_values(crmMapaClientesPorChave($pdo));
+
+    $destinos = [];
+    foreach ($clientes as $cliente) {
+        if ($casa !== null && $cliente['churrascaria'] !== $casa) {
+            continue;
+        }
+        $chave = crmChaveTelefone((string) $cliente['telefone']);
+        if ($chave === null) {
+            continue;
+        }
+        $stats = $statsPorChave[$chave] ?? null;
+        $ultima = $stats['ultima'] ?? null;
+        if ($ultima === null ? !$incluirNunca : $ultima >= $limite) {
+            continue;
+        }
+
+        $diasSumido = null;
+        if ($ultima !== null) {
+            $dtUlt = DateTime::createFromFormat('!Y-m-d', substr($ultima, 0, 10), new DateTimeZone(CRM_FUSO));
+            if ($dtUlt) {
+                $diasSumido = (int) $dtUlt->diff($hojeDt)->days;
+            }
+        }
+
+        $aviso = isset($retornoRecente[$chave])
+            ? 'Já recebeu campanha de retorno em ' . crmFormatarDataHora($retornoRecente[$chave])
+            : null;
+
+        $destinos[] = crmMontarDestino([
+            'id' => (int) $cliente['id'],
+            'chave' => null,
+            'cliente_id' => (int) $cliente['id'],
+            'reserva_id' => null,
+            'nome' => (string) $cliente['nome'],
+            'cliente' => $cliente,
+            'ultima_reserva' => $ultima,
+            'dias_sumido' => $diasSumido,
+            'total_reservas' => (int) ($stats['total'] ?? 0),
+            'aviso' => $aviso,
+            'contexto' => crmContexto(null, $cliente, null),
+        ], (string) $cliente['telefone'], $descadastrados, $conversas, []);
+    }
+
+    usort($destinos, fn ($a, $b) => ($b['total_reservas'] <=> $a['total_reservas']) ?: (($b['dias_sumido'] ?? 0) <=> ($a['dias_sumido'] ?? 0)) ?: strcasecmp($a['nome'], $b['nome']));
+
+    return $destinos;
+}
+
+/**
  * Sem escolha linha a linha (automações e campanha), quem tem aviso fica de fora: reserva já confirmada,
  * telefone que parece fixo, aniversário que não é hoje...
  */
@@ -797,6 +918,7 @@ function crmProcessarEnvios(PDO $pdo, ?int $loteId, int $limite, float $tempoMax
         $variaveis = json_decode((string) $envio['variaveis'], true);
         $envioResultado = crmEnviarTemplate($pdo, $conversa, $template, is_array($variaveis) ? $variaveis : [], $autor, [
             'reserva_id' => $envio['reserva_id'] !== null ? (int) $envio['reserva_id'] : null,
+            'payload_tipo' => $envio['tipo'] === 'pesquisa' ? 'pesquisa' : 'reserva',
             'automatica' => !empty($envio['automatico']),
         ]);
 
@@ -830,6 +952,9 @@ function crmProcessarEnvios(PDO $pdo, ?int $loteId, int $limite, float $tempoMax
             $envioResultado['ok'] ? crmAgora() : null,
             $envio['id'],
         ]);
+        if ($envioResultado['ok'] && $envio['tipo'] === 'pesquisa') {
+            crmRegistrarPesquisaEnviada($pdo, $envio, $conversa);
+        }
         $resultado[$envioResultado['ok'] ? 'enviados' : 'falhas']++;
     }
 

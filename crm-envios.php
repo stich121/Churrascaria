@@ -23,6 +23,8 @@ $ajax = ($_SERVER['HTTP_X_CRM_AJAX'] ?? '') === '1';
 $abas = [
     'lembretes' => ['fa-bell', 'Lembretes de reserva'],
     'aniversariantes' => ['fa-cake-candles', 'Aniversariantes'],
+    'pesquisa' => ['fa-star', 'Pesquisa de satisfação'],
+    'retorno' => ['fa-user-clock', 'Quem sumiu'],
     'campanha' => ['fa-bullhorn', 'Campanha'],
     'historico' => ['fa-clock-rotate-left', 'Histórico'],
 ];
@@ -58,13 +60,16 @@ function crmDataFiltro($valor, string $padrao): string
 }
 
 /** Filtros da aba (vêm do GET na tela e do POST ao criar o lote, para refazer a mesma lista no servidor). */
-function crmFiltrosEnvio(array $fonte): array
+function crmFiltrosEnvio(array $fonte, PDO $pdo): array
 {
     $amanha = crmAgoraDt()->modify('+1 day')->format('Y-m-d');
+    $ontem = crmAgoraDt()->modify('-1 day')->format('Y-m-d');
     $hoje = crmHojeYmd();
+    $diasRetornoPadrao = max(7, min(3650, (int) (crmAjuste($pdo, 'retorno_dias') ?: 90)));
 
     return [
         'data' => crmDataFiltro($fonte['data'] ?? '', $amanha),
+        'data_pesquisa' => crmDataFiltro($fonte['data_pesquisa'] ?? '', $ontem),
         // Sem ?casa= (ou ao trocar a casa no menu, ?churrascaria=), vale a casa escolhida no topo;
         // ?casa= vazio é "as duas casas".
         'casa' => !array_key_exists('casa', $fonte) || isset($fonte['churrascaria'])
@@ -74,11 +79,12 @@ function crmFiltrosEnvio(array $fonte): array
         'periodo' => in_array($fonte['periodo'] ?? '', ['hoje', 'semana', 'mes'], true) ? $fonte['periodo'] : 'semana',
         'mes' => max(1, min(12, (int) ($fonte['mes'] ?? crmAgoraDt()->format('n')))),
         'publico' => array_key_exists($fonte['publico'] ?? '', CRM_PUBLICOS_CAMPANHA) ? $fonte['publico'] : 'todos',
-        'dias' => max(7, min(3650, (int) ($fonte['dias'] ?? 90))),
+        'dias' => max(7, min(3650, (int) ($fonte['dias'] ?? $diasRetornoPadrao))),
         'nunca' => ($fonte['nunca'] ?? '') === '1',
         'de' => crmDataFiltro($fonte['de'] ?? '', crmAgoraDt()->modify('-30 days')->format('Y-m-d')),
         'ate' => crmDataFiltro($fonte['ate'] ?? '', $hoje),
         'data_reserva' => crmDataFiltro($fonte['data_reserva'] ?? '', $hoje),
+        'filtro_pesquisa' => in_array($fonte['filtro_pesquisa'] ?? '', ['alertas', 'todas', 'baixas', 'respondidas'], true) ? $fonte['filtro_pesquisa'] : 'todas',
         'modelo' => (int) ($fonte['modelo'] ?? 0),
         'fixos' => array_map(fn ($v) => crmVariavelTemplate((string) $v), array_slice((array) ($fonte['fixos'] ?? []), 0, 10, true)),
         'nome_campanha' => mb_substr(trim((string) ($fonte['nome_campanha'] ?? '')), 0, 120),
@@ -94,6 +100,12 @@ function crmDestinosDaAba(PDO $pdo, string $aba, array $filtros): array
     if ($aba === 'aniversariantes') {
         return crmDestinosAniversario($pdo, $filtros['periodo'], $filtros['mes'], $filtros['casa']);
     }
+    if ($aba === 'pesquisa') {
+        return crmDestinosPesquisa($pdo, $filtros['data_pesquisa'], $filtros['casa']);
+    }
+    if ($aba === 'retorno') {
+        return crmDestinosRetorno($pdo, $filtros['dias'], $filtros['casa'], $filtros['nunca']);
+    }
 
     return crmDestinosCampanha($pdo, [
         'publico' => $filtros['publico'],
@@ -107,7 +119,7 @@ function crmDestinosDaAba(PDO $pdo, string $aba, array $filtros): array
     ]);
 }
 
-$filtros = crmFiltrosEnvio($fonte);
+$filtros = crmFiltrosEnvio($fonte, $pdo);
 
 // ── Ações ───────────────────────────────────────────────────────────────────────
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -141,10 +153,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             $ids = array_flip(array_map('intval', (array) ($_POST['ids'] ?? [])));
             $destinos = array_values(array_filter($destinos, fn ($destino) => $destino['id'] !== null && isset($ids[$destino['id']])));
-            $tipo = $aba === 'lembretes' ? 'lembrete' : 'aniversario';
-            $descricao = $aba === 'lembretes'
-                ? 'Lembretes das reservas de ' . crmDataCurta($filtros['data']) . ($filtros['casa'] !== null ? ' · ' . $filtros['casa'] : '')
-                : 'Parabéns: ' . ['hoje' => 'aniversariantes de hoje', 'semana' => 'aniversariantes da semana', 'mes' => 'aniversariantes de ' . CRM_MESES[$filtros['mes']]][$filtros['periodo']];
+            if ($aba === 'lembretes') {
+                $tipo = 'lembrete';
+                $descricao = 'Lembretes das reservas de ' . crmDataCurta($filtros['data']) . ($filtros['casa'] !== null ? ' · ' . $filtros['casa'] : '');
+            } elseif ($aba === 'aniversariantes') {
+                $tipo = 'aniversario';
+                $descricao = 'Parabéns: ' . ['hoje' => 'aniversariantes de hoje', 'semana' => 'aniversariantes da semana', 'mes' => 'aniversariantes de ' . CRM_MESES[$filtros['mes']]][$filtros['periodo']];
+            } elseif ($aba === 'pesquisa') {
+                $tipo = 'pesquisa';
+                $descricao = 'Pesquisa de satisfação das reservas de ' . crmDataCurta($filtros['data_pesquisa']) . ($filtros['casa'] !== null ? ' · ' . $filtros['casa'] : '');
+            } else {
+                $tipo = 'retorno';
+                $descricao = 'Campanha de retorno: sem reserva há mais de ' . $filtros['dias'] . ' dias' . ($filtros['casa'] !== null ? ' · ' . $filtros['casa'] : '');
+            }
         }
 
         $lote = crmCriarLote($pdo, $tipo, $descricao, $template, $destinos, $autor, false, $filtros['fixos']);
@@ -189,9 +210,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         crmEnviosResponder(true, $stmt->rowCount() . ' envio(s) tirado(s) da fila.', $voltarHistorico, $ajax);
     }
 
+    if ($acao === 'tratar_pesquisa') {
+        $pesquisaId = (int) ($_POST['pesquisa_id'] ?? 0);
+        $tratamento = (string) ($_POST['tratamento'] ?? '');
+        $ok = crmPesquisaTratar($pdo, $pesquisaId, $tratamento, $autor);
+        crmEnviosResponder($ok, $ok ? 'Alerta de satisfação marcado como tratado.' : 'Pesquisa não encontrada.',
+            'crm-envios.php?' . http_build_query(['aba' => 'pesquisa', 'casa' => (string) $filtros['casa'], 'filtro_pesquisa' => $filtros['filtro_pesquisa']]), $ajax);
+    }
+
     if ($acao === 'usar_modelo') {
-        // Atalho: escolhe o modelo da tela como o padrão da finalidade (lembrete ou aniversário).
-        $finalidade = $aba === 'aniversariantes' ? 'aniversario' : 'lembrete';
+        // Atalho: escolhe o modelo da tela como o padrão da finalidade.
+        $mapaFin = ['lembretes' => 'lembrete', 'aniversariantes' => 'aniversario', 'pesquisa' => 'pesquisa', 'retorno' => 'retorno'];
+        $finalidade = $mapaFin[$aba] ?? 'lembrete';
         $template = crmBuscarTemplate($pdo, $filtros['modelo']);
         if ($template !== null) {
             crmSalvarAjustes($pdo, ['modelo_' . $finalidade => (string) $template['id']]);
@@ -208,7 +238,7 @@ $aviso = $_SESSION['crm_aviso'] ?? null;
 unset($_SESSION['crm_aviso']);
 
 $templatesAprovados = $pdo->query("SELECT * FROM crm_templates WHERE status = 'APPROVED' AND suportado = 1 ORDER BY nome, idioma")->fetchAll(PDO::FETCH_ASSOC);
-$finalidadeAba = ['lembretes' => 'lembrete', 'aniversariantes' => 'aniversario'][$aba] ?? null;
+$finalidadeAba = ['lembretes' => 'lembrete', 'aniversariantes' => 'aniversario', 'pesquisa' => 'pesquisa', 'retorno' => 'retorno'][$aba] ?? null;
 $templatePadrao = $finalidadeAba !== null ? crmTemplateFinalidade($pdo, $finalidadeAba) : null;
 $template = $filtros['modelo'] > 0 ? crmBuscarTemplate($pdo, $filtros['modelo']) : $templatePadrao;
 if ($template !== null && ($template['status'] !== 'APPROVED' || empty($template['suportado']))) {
@@ -223,8 +253,10 @@ $preco = $template !== null ? crmPrecoTemplate($template) : 0.0;
 $modoTeste = !crmWhatsappConfigurado();
 $avisosTecnicos = crmVerAvisosTecnicos();
 
-$destinos = in_array($aba, ['lembretes', 'aniversariantes'], true) || ($aba === 'campanha' && isset($_GET['ver']))
+$destinos = in_array($aba, ['lembretes', 'aniversariantes', 'pesquisa', 'retorno'], true) || ($aba === 'campanha' && isset($_GET['ver']))
     ? crmDestinosDaAba($pdo, $aba, $filtros) : [];
+$resumoPesquisa = crmPesquisaResumo($pdo, $filtros['casa']);
+$listaPesquisas = $aba === 'pesquisa' ? crmPesquisaListar($pdo, ['casa' => $filtros['casa'], 'filtro' => $filtros['filtro_pesquisa']]) : [];
 
 /** Prévia da mensagem para o primeiro que vai receber (marcado de saída; se não houver, o primeiro sem bloqueio). */
 function crmPreviaDestino(?array $template, array $destinos, array $fixos): string
@@ -333,7 +365,7 @@ function crmDinheiroEnvio(float $valor): string
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CRM: envios - Churrascaria Pampulha</title>
-    <link rel="stylesheet" href="style.css?v=20261201-16">
+    <link rel="stylesheet" href="style.css?v=20261201-17">
     <?php include __DIR__ . '/pwa-head.php'; ?>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
@@ -366,9 +398,97 @@ function crmDinheiroEnvio(float $valor): string
 
             <nav class="crm-envios-abas" aria-label="Tipo de envio">
                 <?php foreach ($abas as $chave => [$icone, $rotulo]): ?>
-                    <a href="crm-envios.php?aba=<?= e($chave) ?>" class="crm-envios-aba<?= $aba === $chave ? ' is-ativa' : '' ?>"<?= $aba === $chave ? ' aria-current="page"' : '' ?>><i class="fa-solid <?= e($icone) ?>" aria-hidden="true"></i> <?= e($rotulo) ?></a>
+                    <a href="crm-envios.php?aba=<?= e($chave) ?>" class="crm-envios-aba<?= $aba === $chave ? ' is-ativa' : '' ?>"<?= $aba === $chave ? ' aria-current="page"' : '' ?>><i class="fa-solid <?= e($icone) ?>" aria-hidden="true"></i> <?= e($rotulo) ?><?php if ($chave === 'pesquisa' && $resumoPesquisa['alertas_abertos'] > 0): ?> <span class="crm-contador" title="Alertas de nota baixa sem tratamento"><?= (int) $resumoPesquisa['alertas_abertos'] ?></span><?php endif; ?></a>
                 <?php endforeach; ?>
             </nav>
+
+            <?php if ($aba === 'pesquisa'): ?>
+                <div class="reserva-form-card crm-pesquisa-painel">
+                    <div class="card-header-bar"><i class="fa-solid fa-star"></i><h3>Resultados da pesquisa de satisfação<?= $filtros['casa'] !== null ? ' · ' . e($filtros['casa']) : '' ?></h3></div>
+                    <div class="crm-cartoes-dia crm-funil-resumo">
+                        <div class="crm-cartao-dia">
+                            <i class="fa-solid fa-paper-plane" aria-hidden="true"></i>
+                            <strong><?= $resumoPesquisa['enviadas'] ?></strong>
+                            <span>pesquisa(s) enviada(s) · <?= $resumoPesquisa['respondidas'] ?> respondida(s)</span>
+                        </div>
+                        <div class="crm-cartao-dia">
+                            <i class="fa-solid fa-star" aria-hidden="true"></i>
+                            <strong><?= $resumoPesquisa['media'] !== null ? e(number_format($resumoPesquisa['media'], 1, ',', '.')) . '/5' : '---' ?></strong>
+                            <span>nota média das respostas</span>
+                        </div>
+                        <div class="crm-cartao-dia">
+                            <i class="fa-solid fa-thumbs-up" aria-hidden="true"></i>
+                            <strong><?= $resumoPesquisa['altas'] ?></strong>
+                            <span>nota(s) alta(s) (receberam o link do Google)</span>
+                        </div>
+                        <div class="crm-cartao-dia<?= $resumoPesquisa['alertas_abertos'] > 0 ? ' crm-cartao-dia--acao' : '' ?>">
+                            <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+                            <strong><?= $resumoPesquisa['alertas_abertos'] ?></strong>
+                            <span>alerta(s) para o gerente (<?= $resumoPesquisa['baixas'] ?> nota(s) baixa(s) no total)</span>
+                        </div>
+                    </div>
+
+                    <div class="crm-botoes crm-pesquisa-filtros">
+                        <?php foreach (['todas' => 'Todas', 'alertas' => 'Alertas abertos', 'baixas' => 'Notas baixas', 'respondidas' => 'Respondidas'] as $chaveFp => $rotuloFp): ?>
+                            <a class="crm-botao-mini<?= $filtros['filtro_pesquisa'] === $chaveFp ? ' crm-botao-mini--ativo' : '' ?>" href="crm-envios.php?<?= e(http_build_query(['aba' => 'pesquisa', 'casa' => (string) $filtros['casa'], 'data_pesquisa' => $filtros['data_pesquisa'], 'filtro_pesquisa' => $chaveFp])) ?>"><?= e($rotuloFp) ?></a>
+                        <?php endforeach; ?>
+                        <a class="crm-link-botao crm-link-botao--acao" href="crm-configuracoes.php#automacoes"><i class="fa-solid fa-sliders"></i> Configurar link do Google e envio automático</a>
+                    </div>
+
+                    <?php if ($listaPesquisas === []): ?>
+                        <p class="crm-vazio">Nenhuma pesquisa neste filtro ainda.</p>
+                    <?php else: ?>
+                        <div class="crm-tabela-rolagem">
+                            <table class="crm-tabela">
+                                <thead><tr><th>Visita</th><th>Cliente</th><th>Casa</th><th>Avaliação</th><th>Comentário / Tratamento</th><th></th></tr></thead>
+                                <tbody>
+                                    <?php foreach ($listaPesquisas as $pesq): ?>
+                                        <tr class="<?= !empty($pesq['alerta']) && empty($pesq['tratada_em']) ? 'crm-linha--alerta' : '' ?>">
+                                            <td><?= $pesq['data_visita'] ? e(crmDataCurta((string) $pesq['data_visita'])) : '---' ?></td>
+                                            <td><strong><?= e($pesq['nome']) ?></strong><br><span class="crm-ajuda"><?= e($pesq['telefone']) ?></span></td>
+                                            <td><?= e((string) ($pesq['churrascaria'] ?? '---')) ?></td>
+                                            <td>
+                                                <?php if ($pesq['respondida_em'] === null): ?>
+                                                    <span class="crm-selo crm-selo--cinza">Aguardando resposta</span>
+                                                <?php elseif (!empty($pesq['alerta'])): ?>
+                                                    <span class="crm-selo crm-selo--vermelho"><i class="fa-solid fa-triangle-exclamation"></i> <?= e((string) $pesq['resposta']) ?> (<?= (int) $pesq['nota'] ?>/5)</span>
+                                                <?php else: ?>
+                                                    <span class="crm-selo crm-selo--verde"><i class="fa-solid fa-star"></i> <?= e((string) $pesq['resposta']) ?> (<?= (int) $pesq['nota'] ?>/5)</span>
+                                                <?php endif; ?>
+                                            </td>
+                                            <td>
+                                                <?php if (!empty($pesq['comentario'])): ?>
+                                                    <p class="crm-pesquisa-comentario">“<?= e($pesq['comentario']) ?>”</p>
+                                                <?php endif; ?>
+                                                <?php if (!empty($pesq['tratada_em'])): ?>
+                                                    <span class="crm-selo crm-selo--verde"><i class="fa-solid fa-check"></i> Tratado por <?= e((string) $pesq['tratada_por']) ?> em <?= e(crmFormatarDataHora($pesq['tratada_em'])) ?></span>
+                                                    <?= !empty($pesq['tratamento']) ? '<br><span class="crm-ajuda">' . e($pesq['tratamento']) . '</span>' : '' ?>
+                                                <?php elseif (!empty($pesq['alerta'])): ?>
+                                                    <form method="POST" action="crm-envios.php" class="crm-form--linha crm-pesquisa-tratar">
+                                                        <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
+                                                        <input type="hidden" name="acao" value="tratar_pesquisa">
+                                                        <input type="hidden" name="aba" value="pesquisa">
+                                                        <input type="hidden" name="pesquisa_id" value="<?= (int) $pesq['id'] ?>">
+                                                        <input type="hidden" name="casa" value="<?= e((string) $filtros['casa']) ?>">
+                                                        <input type="hidden" name="filtro_pesquisa" value="<?= e($filtros['filtro_pesquisa']) ?>">
+                                                        <input type="text" name="tratamento" maxlength="500" placeholder="O que foi feito? (opcional)">
+                                                        <button type="submit" class="crm-botao-mini crm-botao-mini--verde"><i class="fa-solid fa-check"></i> Marcar tratado</button>
+                                                    </form>
+                                                <?php elseif ($pesq['respondida_em'] !== null): ?>
+                                                    <span class="crm-ajuda">Respondida em <?= e(crmFormatarDataHora($pesq['respondida_em'])) ?></span>
+                                                <?php else: ?>
+                                                    <span class="crm-ajuda">Enviada em <?= e(crmFormatarDataHora($pesq['enviada_em'])) ?></span>
+                                                <?php endif; ?>
+                                            </td>
+                                            <td><?= !empty($pesq['conversa_id']) ? '<a class="crm-link-conversa" href="crm.php?c=' . (int) $pesq['conversa_id'] . '" title="Abrir a conversa"><i class="fa-solid fa-comments"></i><span class="sr-only">Abrir a conversa</span></a>' : '' ?></td>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                </tbody>
+                            </table>
+                        </div>
+                    <?php endif; ?>
+                </div>
+            <?php endif; ?>
 
             <?php if ($aba !== 'historico'): ?>
                 <div class="reserva-form-card">
@@ -397,6 +517,20 @@ function crmDinheiroEnvio(float $valor): string
                                         <?php endfor; ?>
                                     </select></label>
                             <?php endif; ?>
+                        <?php elseif ($aba === 'pesquisa'): ?>
+                            <label class="crm-campo"><span>Visitas do dia</span>
+                                <span class="crm-data-setas">
+                                    <a href="crm-envios.php?<?= e(http_build_query(['aba' => 'pesquisa', 'data_pesquisa' => (new DateTime($filtros['data_pesquisa']))->modify('-1 day')->format('Y-m-d'), 'casa' => (string) $filtros['casa'], 'modelo' => $filtros['modelo'] ?: null])) ?>" aria-label="Dia anterior"><i class="fa-solid fa-chevron-left"></i></a>
+                                    <input type="date" name="data_pesquisa" value="<?= e($filtros['data_pesquisa']) ?>" onchange="this.form.submit()">
+                                    <a href="crm-envios.php?<?= e(http_build_query(['aba' => 'pesquisa', 'data_pesquisa' => (new DateTime($filtros['data_pesquisa']))->modify('+1 day')->format('Y-m-d'), 'casa' => (string) $filtros['casa'], 'modelo' => $filtros['modelo'] ?: null])) ?>" aria-label="Próximo dia"><i class="fa-solid fa-chevron-right"></i></a>
+                                </span></label>
+                        <?php elseif ($aba === 'retorno'): ?>
+                            <label class="crm-campo crm-campo--curto"><span>Sem reserva há mais de (dias)</span>
+                                <input type="number" name="dias" min="7" max="3650" value="<?= (int) $filtros['dias'] ?>" onchange="this.form.submit()"></label>
+                            <label class="crm-check crm-check--filtro">
+                                <input type="checkbox" name="nunca" value="1"<?= $filtros['nunca'] ? ' checked' : '' ?> onchange="this.form.submit()">
+                                <span>Incluir quem nunca reservou</span>
+                            </label>
                         <?php else: ?>
                             <input type="hidden" name="ver" value="1">
                             <label class="crm-campo"><span>Público</span>
@@ -456,7 +590,7 @@ function crmDinheiroEnvio(float $valor): string
                                         <input type="hidden" name="acao" value="usar_modelo">
                                         <input type="hidden" name="aba" value="<?= e($aba) ?>">
                                         <input type="hidden" name="modelo" value="<?= (int) $template['id'] ?>">
-                                        <button type="submit" class="crm-link-botao crm-link-botao--acao">Usar como padrão <?= $aba === 'lembretes' ? 'dos lembretes' : 'dos parabéns' ?></button>
+                                        <button type="submit" class="crm-link-botao crm-link-botao--acao">Usar como padrão <?= ['lembretes' => 'dos lembretes', 'aniversariantes' => 'dos parabéns', 'pesquisa' => 'da pesquisa', 'retorno' => 'de quem sumiu'][$aba] ?? '' ?></button>
                                     </form>
                                 <?php endif; ?>
                             </div>
@@ -494,7 +628,7 @@ function crmDinheiroEnvio(float $valor): string
                         <input type="hidden" name="acao" value="criar_lote">
                         <input type="hidden" name="aba" value="<?= e($aba) ?>">
                         <input type="hidden" name="modelo" value="<?= (int) ($template['id'] ?? 0) ?>">
-                        <?php foreach (['data', 'periodo', 'mes', 'publico', 'dias', 'de', 'ate', 'data_reserva'] as $campoFiltro): ?>
+                        <?php foreach (['data', 'data_pesquisa', 'periodo', 'mes', 'publico', 'dias', 'de', 'ate', 'data_reserva'] as $campoFiltro): ?>
                             <input type="hidden" name="<?= e($campoFiltro) ?>" value="<?= e((string) $filtros[$campoFiltro]) ?>">
                         <?php endforeach; ?>
                         <input type="hidden" name="casa" value="<?= e((string) $filtros['casa']) ?>">
@@ -511,6 +645,10 @@ function crmDinheiroEnvio(float $valor): string
                                         <i class="fa-solid fa-utensils"></i> <?= count($destinos) ?> reserva(s) em <?= e(crmDataExtenso($filtros['data'], true)) ?><?= $filtros['casa'] !== null ? ' · ' . e($filtros['casa']) : '' ?>
                                     <?php elseif ($aba === 'aniversariantes'): ?>
                                         <i class="fa-solid fa-cake-candles"></i> <?= count($destinos) ?> aniversariante(s)
+                                    <?php elseif ($aba === 'pesquisa'): ?>
+                                        <i class="fa-solid fa-star"></i> <?= count($destinos) ?> visita(s) de <?= e(crmDataExtenso($filtros['data_pesquisa'], true)) ?> para enviar pesquisa<?= $filtros['casa'] !== null ? ' · ' . e($filtros['casa']) : '' ?>
+                                    <?php elseif ($aba === 'retorno'): ?>
+                                        <i class="fa-solid fa-user-clock"></i> <?= count($destinos) ?> cliente(s) sem reserva há mais de <?= (int) $filtros['dias'] ?> dias<?= $filtros['casa'] !== null ? ' · ' . e($filtros['casa']) : '' ?>
                                     <?php else: ?>
                                         <i class="fa-solid fa-users"></i> <?= count($validos) ?> pessoa(s) podem receber<?= count($destinos) > count($validos) ? ' · ' . (count($destinos) - count($validos)) . ' fora' : '' ?>
                                     <?php endif; ?>
@@ -524,17 +662,19 @@ function crmDinheiroEnvio(float $valor): string
                             </div>
 
                             <?php if ($destinos === []): ?>
-                                <p class="crm-vazio"><?= $aba === 'lembretes' ? 'Nenhuma reserva ativa neste dia.' : ($aba === 'aniversariantes' ? 'Nenhum aniversariante no período (só entram clientes com data de nascimento).' : 'Ninguém neste público.') ?></p>
+                                <p class="crm-vazio"><?= ['lembretes' => 'Nenhuma reserva ativa neste dia.', 'aniversariantes' => 'Nenhum aniversariante no período (só entram clientes com data de nascimento).', 'pesquisa' => 'Nenhuma reserva elegível neste dia (canceladas e faltas não entram).', 'retorno' => 'Nenhum cliente sumido há mais de ' . (int) $filtros['dias'] . ' dias neste filtro.'][$aba] ?? 'Ninguém neste público.' ?></p>
                             <?php else: ?>
                                 <div class="crm-tabela-rolagem">
                                     <table class="crm-tabela crm-tabela-envios">
                                         <thead>
                                             <tr>
                                                 <?php if ($aba !== 'campanha'): ?><th class="crm-coluna-check"><span class="sr-only">Enviar</span></th><?php endif; ?>
-                                                <?php if ($aba === 'lembretes'): ?>
-                                                    <th>Hora</th><th>Cliente</th><th>Pessoas</th><th>Casa</th><th>Telefone</th><th>Confirmação</th>
+                                                <?php if ($aba === 'lembretes' || $aba === 'pesquisa'): ?>
+                                                    <th>Hora</th><th>Cliente</th><th>Pessoas</th><th>Casa</th><th>Telefone</th><th><?= $aba === 'pesquisa' ? 'Presença' : 'Confirmação' ?></th>
                                                 <?php elseif ($aba === 'aniversariantes'): ?>
                                                     <th>Dia</th><th>Cliente</th><th>Idade</th><th>Telefone</th><th>Casa</th><th>Última reserva</th>
+                                                <?php elseif ($aba === 'retorno'): ?>
+                                                    <th>Cliente</th><th>Telefone</th><th>Casa</th><th>Última visita</th><th>Sumido há</th><th>Reservas</th>
                                                 <?php else: ?>
                                                     <th>Cliente</th><th>Telefone</th><th>Casa</th><th>Reserva</th>
                                                 <?php endif; ?>
@@ -552,13 +692,17 @@ function crmDinheiroEnvio(float $valor): string
                                                                    <?= $podeEnviar ? ($destino['aviso'] === null ? 'checked' : '') : 'disabled' ?>>
                                                         </td>
                                                     <?php endif; ?>
-                                                    <?php if ($aba === 'lembretes'): ?>
+                                                    <?php if ($aba === 'lembretes' || $aba === 'pesquisa'): ?>
                                                         <td><strong><?= e(crmHoraFalada((string) $destino['reserva']['hora_reserva'])) ?></strong></td>
                                                         <td><?= e($destino['nome']) ?><?= $destino['reserva']['tipo_reserva'] ? '<br><span class="crm-ajuda">' . e($destino['reserva']['tipo_reserva']) . '</span>' : '' ?></td>
                                                         <td><?= (int) $destino['reserva']['pessoas'] ?></td>
                                                         <td><?= e($destino['reserva']['churrascaria']) ?></td>
                                                         <td><?= e($destino['telefone']) ?></td>
-                                                        <td><?= $destino['reserva']['confirmacao'] === 'Confirmado' ? '<span class="crm-selo crm-selo--verde">Confirmada</span>' : '<span class="crm-selo crm-selo--ambar">Pendente</span>' ?></td>
+                                                        <?php if ($aba === 'pesquisa'): ?>
+                                                            <td><?= $destino['reserva']['pessoas_compareceram'] !== null ? '<span class="crm-selo crm-selo--verde">' . (int) $destino['reserva']['pessoas_compareceram'] . ' vieram</span>' : '<span class="crm-ajuda">sem registro</span>' ?></td>
+                                                        <?php else: ?>
+                                                            <td><?= $destino['reserva']['confirmacao'] === 'Confirmado' ? '<span class="crm-selo crm-selo--verde">Confirmada</span>' : '<span class="crm-selo crm-selo--ambar">Pendente</span>' ?></td>
+                                                        <?php endif; ?>
                                                     <?php elseif ($aba === 'aniversariantes'): ?>
                                                         <td><strong><?= e($destino['aniversario']['data'] ?? '---') ?></strong><?= isset($destino['aniversario']) && $destino['aniversario']['dias'] === 0 ? ' <span class="crm-selo crm-selo--aniversario crm-selo--destaque">hoje</span>' : '' ?></td>
                                                         <td><?= e($destino['nome']) ?></td>
@@ -566,6 +710,13 @@ function crmDinheiroEnvio(float $valor): string
                                                         <td><?= e($destino['telefone']) ?></td>
                                                         <td><?= e((string) ($destino['cliente']['churrascaria'] ?? '---')) ?></td>
                                                         <td><?php if (!empty($destino['ultima_reserva'])): ?><?= e(date('d/m/Y', strtotime($destino['ultima_reserva']))) ?><?php if ($destino['ultima_reserva'] > date('Y-m-d')): ?> <span class="crm-selo crm-selo--verde" title="Reserva marcada para depois de hoje">marcada</span><?php endif; ?><?php else: ?>nunca<?php endif; ?></td>
+                                                    <?php elseif ($aba === 'retorno'): ?>
+                                                        <td><strong><?= e($destino['nome']) ?></strong></td>
+                                                        <td><?= e($destino['telefone']) ?></td>
+                                                        <td><?= e((string) ($destino['cliente']['churrascaria'] ?? '---')) ?></td>
+                                                        <td><?= !empty($destino['ultima_reserva']) ? e(date('d/m/Y', strtotime($destino['ultima_reserva']))) : '<span class="crm-ajuda">nunca</span>' ?></td>
+                                                        <td><?= $destino['dias_sumido'] !== null ? (int) $destino['dias_sumido'] . ' dias' : '---' ?></td>
+                                                        <td><?= (int) ($destino['total_reservas'] ?? 0) ?></td>
                                                     <?php else: ?>
                                                         <td><?= e($destino['nome']) ?></td>
                                                         <td><?= e($destino['telefone']) ?></td>
@@ -603,7 +754,7 @@ function crmDinheiroEnvio(float $valor): string
                                         <span>Confirmo o envio para <?= $totalCampanha ?> pessoa(s), custo estimado de <?= e(crmDinheiroEnvio($cobraveisCampanha * $preco)) ?></span></label>
                                 <?php endif; ?>
                                 <button type="submit" class="btn btn-primary" id="crm-enviar-lote"<?= $mapaIncompleto ? ' disabled' : '' ?>>
-                                    <i class="fa-solid fa-paper-plane"></i><?= $aba === 'lembretes' ? 'Enviar lembretes' : ($aba === 'aniversariantes' ? 'Enviar parabéns' : 'Enviar campanha') ?>
+                                    <i class="fa-solid fa-paper-plane"></i><?= ['lembretes' => 'Enviar lembretes', 'aniversariantes' => 'Enviar parabéns', 'pesquisa' => 'Enviar pesquisa', 'retorno' => 'Enviar campanha de retorno', 'campanha' => 'Enviar campanha'][$aba] ?? 'Enviar' ?>
                                 </button>
                             </div>
                         <?php endif; ?>

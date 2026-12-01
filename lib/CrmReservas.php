@@ -9,6 +9,8 @@ const CRM_DIAS_SEMANA = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-fei
 const CRM_MESES = ['', 'janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 // Igual ao CHURRASCARIA_PADRAO do auth.php (o webhook e o cron não carregam o auth.php).
 const CRM_CHURRASCARIA_PADRAO = 'Churrascaria Pampulha';
+// Igual ao CHURRASCARIAS_RESERVA do auth.php, para o que roda sem login (webhook e cron).
+const CRM_CASAS = [CRM_CHURRASCARIA_PADRAO, 'Casarão Itau'];
 const CRM_AUTOR_CLIENTE_WHATSAPP = 'Cliente pelo WhatsApp (CRM)';
 
 function crmAgoraDt(): DateTime

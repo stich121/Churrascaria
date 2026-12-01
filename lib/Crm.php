@@ -20,6 +20,12 @@ require_once __DIR__ . '/CrmEnvios.php';
 require_once __DIR__ . '/CrmMidia.php';
 require_once __DIR__ . '/CrmRelatorios.php';
 require_once __DIR__ . '/CrmPush.php';
+require_once __DIR__ . '/CrmFunil.php';
+require_once __DIR__ . '/CrmPesquisa.php';
+require_once __DIR__ . '/CrmMenu.php';
+require_once __DIR__ . '/CrmAgendadas.php';
+require_once __DIR__ . '/CrmClientes.php';
+require_once __DIR__ . '/CrmIa.php';
 
 const CRM_FUSO = 'America/Sao_Paulo';
 const CRM_JANELA_SEGUNDOS = 86400;          // 24 horas
@@ -27,7 +33,7 @@ const CRM_HUMAN_AGENT_SEGUNDOS = 604800;    // 7 dias
 const CRM_LIMITE_TEXTO_WHATSAPP = 4096;
 const CRM_LIMITE_TEXTO_PAGINA = 2000;
 const CRM_LIMITE_CORPO_WEBHOOK = 2097152;   // 2 MB
-const CRM_VERSAO_BANCO = 6;                // suba ao mudar tabelas: crmGarantirTabelas() atualiza sozinho
+const CRM_VERSAO_BANCO = 7;                // suba ao mudar tabelas: crmGarantirTabelas() atualiza sozinho
 const CRM_AUTOR_AUTOMATICO = 'CRM (automático)';
 
 // Respostas rápidas e etiquetas sugeridas: entram sozinhas uma vez (versão 4 do banco) se as tabelas
@@ -106,7 +112,18 @@ function crmConfig(): array
         $versao = 'v23.0';
     }
 
+    // IA (opcional): só HTTPS; HTTP apenas para um simulador local nos testes.
+    $baseIa = rtrim($texto('CRM_IA_BASE', 'https://api.anthropic.com'), '/');
+    $partesIa = parse_url($baseIa) ?: [];
+    if (($partesIa['scheme'] ?? '') !== 'https'
+        && !(($partesIa['scheme'] ?? '') === 'http' && in_array($partesIa['host'] ?? '', ['127.0.0.1', 'localhost'], true))) {
+        $baseIa = 'https://api.anthropic.com';
+    }
+
     return $config = [
+        'ia_chave' => $texto('ANTHROPIC_API_KEY'),
+        'ia_modelo' => $texto('CRM_IA_MODELO'),
+        'ia_base' => $baseIa,
         'app_secret' => $texto('META_APP_SECRET'),
         'verify_token' => $texto('META_VERIFY_TOKEN'),
         'wa_phone_number_id' => $texto('WA_PHONE_NUMBER_ID'),
@@ -624,6 +641,98 @@ function crmCriarTabelas(PDO $pdo): void
         KEY idx_crm_push_funcionario (funcionario_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 
+    // Versão 7 (01/12/2026): funil de eventos, pesquisa de satisfação, mensagens agendadas, menu com botões
+    // e uso da IA. Venda sem conversa (orçamento do funil criado direto) passa a valer nos relatórios.
+    crmGarantirColuna($pdo, 'crm_conversas', 'menu_em', 'DATETIME NULL');
+    crmPermitirVendaSemConversa($pdo);
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS crm_oportunidades (
+        id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        conversa_id INT UNSIGNED NULL,
+        cliente_id INT UNSIGNED NULL,
+        nome VARCHAR(100) NOT NULL,
+        telefone VARCHAR(20) NULL,
+        churrascaria VARCHAR(60) NULL,
+        tipo VARCHAR(20) NOT NULL DEFAULT 'outro',
+        etapa VARCHAR(15) NOT NULL DEFAULT 'novo',
+        valor DECIMAL(10,2) NOT NULL DEFAULT 0,
+        data_evento DATE NULL,
+        pessoas SMALLINT UNSIGNED NULL,
+        retorno_em DATE NULL,
+        retorno_nota VARCHAR(200) NULL,
+        retorno_avisado_em DATE NULL,
+        observacao TEXT NULL,
+        motivo_perda VARCHAR(20) NULL,
+        venda_id INT UNSIGNED NULL,
+        responsavel_id INT UNSIGNED NULL,
+        responsavel_nome VARCHAR(100) NULL,
+        criado_por_nome VARCHAR(100) NULL,
+        criado_em DATETIME NOT NULL,
+        atualizado_em DATETIME NOT NULL,
+        etapa_em DATETIME NOT NULL,
+        KEY idx_crm_oportunidade_etapa (etapa, etapa_em),
+        KEY idx_crm_oportunidade_retorno (retorno_em),
+        KEY idx_crm_oportunidade_conversa (conversa_id),
+        CONSTRAINT fk_crm_oportunidade_conversa FOREIGN KEY (conversa_id) REFERENCES crm_conversas(id) ON DELETE SET NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS crm_pesquisas (
+        id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        reserva_id INT UNSIGNED NOT NULL,
+        conversa_id INT UNSIGNED NULL,
+        nome VARCHAR(100) NOT NULL DEFAULT '',
+        telefone VARCHAR(20) NOT NULL DEFAULT '',
+        churrascaria VARCHAR(60) NULL,
+        data_visita DATE NULL,
+        nota TINYINT UNSIGNED NULL,
+        resposta VARCHAR(60) NULL,
+        comentario TEXT NULL,
+        alerta TINYINT(1) NOT NULL DEFAULT 0,
+        tratada_em DATETIME NULL,
+        tratada_por VARCHAR(100) NULL,
+        tratamento VARCHAR(500) NULL,
+        enviada_em DATETIME NOT NULL,
+        respondida_em DATETIME NULL,
+        UNIQUE KEY uq_crm_pesquisa_reserva (reserva_id),
+        KEY idx_crm_pesquisa_enviada (enviada_em),
+        KEY idx_crm_pesquisa_alerta (alerta, tratada_em),
+        KEY idx_crm_pesquisa_conversa (conversa_id),
+        CONSTRAINT fk_crm_pesquisa_conversa FOREIGN KEY (conversa_id) REFERENCES crm_conversas(id) ON DELETE SET NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS crm_agendadas (
+        id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        conversa_id INT UNSIGNED NOT NULL,
+        texto TEXT NOT NULL,
+        template_id INT UNSIGNED NULL,
+        variaveis TEXT NULL,
+        enviar_em DATETIME NOT NULL,
+        cancelar_se_responder TINYINT(1) NOT NULL DEFAULT 0,
+        status VARCHAR(15) NOT NULL DEFAULT 'pendente',
+        erro VARCHAR(255) NULL,
+        mensagem_id INT UNSIGNED NULL,
+        criado_por_id INT UNSIGNED NULL,
+        criado_por_nome VARCHAR(100) NULL,
+        criado_em DATETIME NOT NULL,
+        tentado_em DATETIME NULL,
+        enviado_em DATETIME NULL,
+        KEY idx_crm_agendada_fila (status, enviar_em),
+        KEY idx_crm_agendada_conversa (conversa_id),
+        CONSTRAINT fk_crm_agendada_conversa FOREIGN KEY (conversa_id) REFERENCES crm_conversas(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS crm_ia_usos (
+        id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        conversa_id INT UNSIGNED NULL,
+        funcionario_id INT UNSIGNED NULL,
+        modelo VARCHAR(60) NOT NULL,
+        tokens_entrada INT UNSIGNED NOT NULL DEFAULT 0,
+        tokens_saida INT UNSIGNED NOT NULL DEFAULT 0,
+        ok TINYINT(1) NOT NULL DEFAULT 0,
+        criado_em DATETIME NOT NULL,
+        KEY idx_crm_ia_criado (criado_em)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
     // Conversas da versão 1: a última resposta da equipe sai das mensagens já gravadas.
     $pdo->exec(
         "UPDATE crm_conversas c SET ultima_msg_equipe_em = (
@@ -631,6 +740,21 @@ function crmCriarTabelas(PDO $pdo): void
             WHERE m.conversa_id = c.id AND m.direcao = 'saida' AND m.status <> 'falhou'
          ) WHERE c.ultima_msg_equipe_em IS NULL"
     );
+}
+
+/** crm_vendas.conversa_id passa a aceitar vazio (venda de um orçamento do funil sem conversa). */
+function crmPermitirVendaSemConversa(PDO $pdo): void
+{
+    $coluna = $pdo->query("SHOW COLUMNS FROM crm_vendas LIKE 'conversa_id'")->fetch(PDO::FETCH_ASSOC);
+    if (!$coluna || strtoupper((string) $coluna['Null']) === 'YES') {
+        return;
+    }
+    $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
+    try {
+        $pdo->exec('ALTER TABLE crm_vendas MODIFY conversa_id INT UNSIGNED NULL');
+    } finally {
+        $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
+    }
 }
 
 function crmBuscarConversa(PDO $pdo, int $id): ?array
@@ -1117,9 +1241,12 @@ function crmEnviarTemplate(PDO $pdo, array $conversa, array $template, array $va
     $botoes = crmBotoesTemplate($template);
     $payloads = [];
     if ($reservaId !== null) {
+        // O lembrete usa "crm:reserva:..."; a pesquisa de satisfação usa "crm:pesquisa:...".
+        $tipoPayload = ($opcoes['payload_tipo'] ?? '') === 'pesquisa' ? 'pesquisa' : 'reserva';
         foreach ($botoes as $indice => $botao) {
             if (($botao['tipo'] ?? '') === 'QUICK_REPLY') {
-                $payloads[$indice] = 'crm:reserva:' . $reservaId . ':' . $indice;
+                $payloads[$indice] = 'crm:' . $tipoPayload . ':' . $reservaId . ':' . $indice;
+                $botoes[$indice]['id'] = $payloads[$indice];
             }
         }
     }
@@ -1416,6 +1543,7 @@ function crmRegistrarEntradaWhatsapp(PDO $pdo, array $mensagem, array $contatos)
         $payload = mb_substr((string) ($mensagem['button']['payload'] ?? ''), 0, 200);
     } elseif ($tipo === 'interactive') {
         $dados['corpo'] = crmLimparTexto((string) ($mensagem['interactive']['button_reply']['title'] ?? $mensagem['interactive']['list_reply']['title'] ?? ''), 4096);
+        $payload = mb_substr((string) ($mensagem['interactive']['button_reply']['id'] ?? $mensagem['interactive']['list_reply']['id'] ?? ''), 0, 200);
     } elseif (isset($tiposMidia[$tipo]) && is_array($mensagem[$tipo] ?? null)) {
         $parte = $mensagem[$tipo];
         $dados['tipo'] = 'midia';
@@ -1554,7 +1682,9 @@ function crmProcessarPagina(PDO $pdo, array $payload, string $canal): void
                 crmCompletarPerfilSocial($pdo, $conversa);
             }
             if (!$eco) {
-                crmPosEntrada($pdo, (int) $conversa['id'], $dados, null);
+                // Toque numa resposta rápida do menu (Messenger e Instagram).
+                $payloadPagina = mb_substr((string) ($mensagem['quick_reply']['payload'] ?? ''), 0, 200);
+                crmPosEntrada($pdo, (int) $conversa['id'], $dados, $payloadPagina !== '' ? $payloadPagina : null);
             }
         }
     }

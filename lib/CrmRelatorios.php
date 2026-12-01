@@ -782,9 +782,13 @@ function crmRelatorio(PDO $pdo, array $periodo, array $filtros = []): array
 /** Vendas e perdas registradas no período (com a reserva ligada e o canal da conversa). */
 function crmRelVendas(PDO $pdo, array $periodo, string $canal = '', ?string $casa = null): array
 {
-    $sql = 'SELECT v.*, r.status_reserva, r.valor AS reserva_valor, r.data_reserva, c.canal, c.nome_contato, c.usuario_social, c.contato_externo
-            FROM crm_vendas v JOIN crm_conversas c ON c.id = v.conversa_id LEFT JOIN reservas r ON r.id = v.reserva_id
-            WHERE v.criado_em >= ? AND v.criado_em < ?';
+    // Venda de um orçamento do funil pode não ter conversa: o nome vem do próprio orçamento.
+    $sql = "SELECT v.*, r.status_reserva, r.valor AS reserva_valor, r.data_reserva, COALESCE(c.canal, '') AS canal,
+                COALESCE(c.nome_contato, o.nome, '') AS nome_contato, c.usuario_social, COALESCE(c.contato_externo, '') AS contato_externo,
+                o.id AS oportunidade_id
+            FROM crm_vendas v LEFT JOIN crm_conversas c ON c.id = v.conversa_id LEFT JOIN reservas r ON r.id = v.reserva_id
+                LEFT JOIN crm_oportunidades o ON o.venda_id = v.id
+            WHERE v.criado_em >= ? AND v.criado_em < ?";
     $parametros = [$periodo['inicio'], $periodo['fim']];
     if ($canal !== '') {
         $sql .= ' AND c.canal = ?';

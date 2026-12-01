@@ -14,6 +14,33 @@ const CRM_AJUSTES_PADRAO = [
     'modelo_aniversario' => '',
     'modelo_confirmacao' => '',
     'modelo_retomar' => '',
+    'modelo_pesquisa' => '',
+    'modelo_retorno' => '',
+    // Funil de eventos: aviso no celular/computador no dia de retornar
+    'funil_aviso' => '1',
+    'funil_aviso_hora' => '09:00',
+    // Pesquisa de satisfação (no dia seguinte à reserva)
+    'auto_pesquisa' => '0',
+    'auto_pesquisa_hora' => '11:00',
+    'auto_pesquisa_ultimo_dia' => '',
+    'pesquisa_link_pampulha' => '',
+    'pesquisa_link_casarao' => '',
+    'pesquisa_alerta_funcionario' => '',
+    'pesquisa_texto_alta' => 'Que bom, {nome}! Ficamos muito felizes. Se puder, deixe sua avaliação no Google, ajuda muito: {link}',
+    'pesquisa_texto_sem_link' => 'Que bom, {nome}! Ficamos muito felizes e esperamos você de novo.',
+    'pesquisa_texto_baixa' => 'Sentimos muito, {nome}. Conte para a gente o que aconteceu? Um responsável vai ler a sua mensagem.',
+    // Clientes que sumiram
+    'retorno_dias' => '90',
+    // Menu com botões (WhatsApp, Messenger e Instagram)
+    'menu_auto' => '0',
+    'menu_texto' => '{saudacao}, {nome}! Aqui é da {churrascaria}. Como podemos ajudar?',
+    'menu_opcoes' => '',
+    // Respostas sugeridas por IA (opcional, paga por uso)
+    'ia_ativa' => '0',
+    'ia_informacoes' => '',
+    'ia_limite_dia' => '100',
+    // Limpeza de clientes: grupos marcados como "não são a mesma pessoa"
+    'duplicados_ignorados' => '',
     // Lembrete automático das reservas
     'auto_lembrete' => '0',
     'auto_lembrete_hora' => '10:00',
@@ -210,12 +237,25 @@ function crmPosEntrada(PDO $pdo, int $conversaId, array $dados, ?string $payload
             return;
         }
 
-        if ($payload !== null && $payload !== '' && $conversa['canal'] === 'whatsapp'
-            && crmTratarBotaoReserva($pdo, $conversa, $payload, (string) $dados['corpo'])) {
-            return; // clique no lembrete já foi respondido: sem mensagem de fora do horário
+        // Toque num botão (lembrete, pesquisa ou menu): já tem resposta própria, sem fora do horário nem menu.
+        if ($payload !== null && $payload !== '') {
+            if ($conversa['canal'] === 'whatsapp'
+                && (crmTratarBotaoReserva($pdo, $conversa, $payload, (string) $dados['corpo'])
+                    || crmTratarBotaoPesquisa($pdo, $conversa, $payload, (string) $dados['corpo']))) {
+                return;
+            }
+            if (crmTratarMenu($pdo, $conversa, $payload)) {
+                return;
+            }
+        }
+
+        // Texto depois de uma nota baixa é o comentário da pesquisa: fica guardado para o gerente.
+        if ($dados['tipo'] === 'texto' && crmPesquisaComentario($pdo, $conversa, (string) $dados['corpo'])) {
+            return;
         }
 
         crmAvisoAusencia($pdo, $conversa);
+        crmMenuAutomatico($pdo, crmBuscarConversa($pdo, $conversaId) ?? $conversa, $dados);
     } catch (Throwable $e) {
         Logger::error('Falha nas automações depois da mensagem recebida', [
             'action' => 'crm_pos_entrada_falhou',
@@ -329,6 +369,37 @@ function crmRodarAutomacoes(PDO $pdo, float $tempoMaximo = 45.0): array
                 $linhas[] = 'Parabéns automático: ' . ($lote['ok'] ? $lote['total'] . ' na fila' . crmTextoPulados($lote['pulados']) . '.' : $lote['erro']);
             }
             crmSalvarAjustes($pdo, ['auto_aniversario_ultimo_dia' => $hoje]);
+        }
+
+        // Pesquisa de satisfação das reservas de ontem (padrão: às 11:00).
+        if ($ajustes['auto_pesquisa'] === '1' && $ajustes['auto_pesquisa_ultimo_dia'] !== $hoje
+            && $horaAgora >= (crmHoraValida($ajustes['auto_pesquisa_hora']) ?? '11:00')) {
+            $template = crmTemplateFinalidade($pdo, 'pesquisa');
+            if ($template === null) {
+                $linhas[] = 'Pesquisa automática: nenhum modelo de pesquisa aprovado escolhido.';
+            } else {
+                $ontem = (clone $agora)->modify('-1 day')->format('Y-m-d');
+                $destinos = crmSomenteSemAviso(crmDestinosPesquisa($pdo, $ontem, null));
+                $lote = crmCriarLote($pdo, 'pesquisa', 'Pesquisa automática das reservas de ' . crmDataCurta($ontem), $template, $destinos, $autor, true);
+                $linhas[] = 'Pesquisa automática (' . crmDataCurta($ontem) . '): '
+                    . ($lote['ok'] ? $lote['total'] . ' na fila' . crmTextoPulados($lote['pulados']) . '.' : $lote['erro']);
+            }
+            crmSalvarAjustes($pdo, ['auto_pesquisa_ultimo_dia' => $hoje]);
+        }
+
+        // Mensagens agendadas nas conversas.
+        $agendadas = crmProcessarAgendadas($pdo, 50);
+        if ($agendadas['enviadas'] + $agendadas['falhas'] + $agendadas['canceladas'] > 0) {
+            $linhas[] = 'Mensagens agendadas: ' . $agendadas['enviadas'] . ' enviada(s), ' . $agendadas['falhas'] . ' com falha, '
+                . $agendadas['canceladas'] . ' cancelada(s).';
+        }
+
+        // Retornos do funil que vencem hoje (ou estão atrasados): um aviso por dia.
+        if ($ajustes['funil_aviso'] === '1' && $horaAgora >= (crmHoraValida($ajustes['funil_aviso_hora']) ?? '09:00')) {
+            $avisados = crmFunilAvisarRetornos($pdo);
+            if ($avisados > 0) {
+                $linhas[] = 'Funil: aviso de ' . $avisados . ' retorno(s) para hoje.';
+            }
         }
 
         $travados = crmLiberarTravados($pdo);

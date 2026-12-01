@@ -5816,3 +5816,216 @@ button.crm-reacao:focus-visible { background: #fde6dc; }
     .crm-msg--entrada .crm-msg-acoes { right: -40px; }
     .crm-msg--saida .crm-msg-acoes { left: -40px; }
 }
+
+/* ── Funil de eventos, pesquisa, menu, agendadas, IA e clientes duplicados (01/12/2026) ── */
+.crm-funil-header-texto { flex: 1; min-width: 200px; }
+.crm-funil-header-acao { margin-left: auto; }
+.crm-funil-resumo { margin-bottom: 14px; }
+.crm-funil-form-grade { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+
+.crm-funil-retornos .crm-a-confirmar-lista { margin-top: 6px; }
+.crm-funil-retorno-item {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    padding: 10px 14px;
+    border-top: 1px solid rgba(0, 0, 0, 0.05);
+}
+.crm-funil-retorno-item:first-child { border-top: 0; }
+.crm-funil-retorno-item.is-atrasado { background: #fff7f7; }
+.crm-funil-retorno-info { flex: 1; min-width: 200px; display: flex; flex-direction: column; }
+.crm-funil-retorno-info span { font-size: 0.82rem; color: var(--text-light); }
+.crm-funil-retorno-acoes { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.crm-funil-retorno-acoes form { margin: 0; }
+
+.crm-funil-quadro {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(235px, 1fr));
+    gap: 12px;
+    overflow-x: auto;
+    padding-bottom: 10px;
+    align-items: start;
+}
+.crm-funil-coluna {
+    background: #f8f4f2;
+    border: 1px solid #eadfd8;
+    border-radius: 14px;
+    padding: 10px;
+    min-height: 220px;
+}
+.crm-funil-coluna--fechado { background: #f2faf4; border-color: #cbe7d2; }
+.crm-funil-coluna--perdido { background: #faf5f5; border-color: #eed6d6; }
+.crm-funil-coluna-topo {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    padding: 2px 4px 10px;
+    border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+    margin-bottom: 10px;
+}
+.painel-reservas .crm-funil-coluna-topo h3 { margin: 0; font-size: 0.92rem; color: var(--secondary-color); text-align: left; }
+.crm-funil-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 24px;
+    height: 24px;
+    padding: 0 7px;
+    border-radius: 999px;
+    background: #fff;
+    border: 1px solid rgba(0, 0, 0, 0.08);
+    font-size: 0.78rem;
+    font-weight: 800;
+    color: var(--secondary-color);
+}
+.crm-funil-cards { display: flex; flex-direction: column; gap: 8px; }
+.crm-funil-vazio { padding: 12px 4px; font-size: 0.82rem; }
+.crm-funil-card {
+    background: #fff;
+    border-radius: 12px;
+    padding: 10px;
+    border: 1px solid #eadfd8;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 0.83rem;
+}
+.crm-funil-card.is-atrasado { border-left: 4px solid #b42318; }
+.crm-funil-card.is-hoje { border-left: 4px solid #d97706; }
+.crm-funil-card-topo { display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; }
+.crm-funil-card-topo strong { font-size: 0.9rem; color: var(--text-dark); word-break: break-word; }
+.crm-funil-card-meta { display: flex; flex-wrap: wrap; gap: 6px 10px; color: var(--text-light); font-size: 0.78rem; align-items: center; }
+.crm-funil-valor { font-weight: 800; color: #1e6b3a; font-size: 0.84rem; }
+.crm-funil-retorno-selo {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 5px 8px;
+    border-radius: 8px;
+    background: #f5f0ec;
+    font-size: 0.77rem;
+    color: var(--secondary-color);
+}
+.crm-funil-retorno-selo.is-hoje { background: #fff3d6; color: #8a4f00; font-weight: 600; }
+.crm-funil-retorno-selo.is-atrasado { background: #fdecec; color: #9b1c1c; font-weight: 700; }
+.crm-funil-obs { margin: 0; font-size: 0.78rem; color: var(--text-light); line-height: 1.35; }
+.crm-funil-mover { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 2px; }
+.crm-funil-mover select { flex: 1; min-width: 110px; padding: 0.3rem 0.45rem; font-size: 0.78rem; border: 1px solid #dfd2cb; border-radius: 8px; background: #fff; }
+.crm-funil-card-acoes { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; padding-top: 4px; border-top: 1px solid #f2eae5; }
+.crm-funil-card-acoes form { margin: 0; margin-left: auto; }
+
+/* Pesquisa de satisfação */
+.crm-pesquisa-filtros { margin-bottom: 12px; align-items: center; }
+.crm-botao-mini--ativo { background: var(--primary-color); border-color: var(--primary-color); color: #fff; }
+.crm-botao-mini--ativo:hover { background: var(--primary-color); color: #fff; }
+.crm-linha--alerta { background: #fff6f6; }
+.crm-pesquisa-comentario { margin: 0 0 6px; font-style: italic; color: var(--text-dark); }
+.crm-pesquisa-tratar input[type="text"] { min-width: 180px; flex: 1; padding: 0.35rem 0.55rem; font-size: 0.82rem; border: 1px solid #dfd2cb; border-radius: 8px; }
+.crm-pesquisa-ficha {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: #f3fbf5;
+    border: 1px solid #cbe7d2;
+    font-size: 0.8rem;
+    margin-bottom: 8px;
+}
+.crm-pesquisa-ficha.is-alerta { background: #fdecec; border-color: #f3c4c4; color: #7d1a1a; }
+
+/* Mensagens agendadas, menu interativo e sugestões da IA no compositor */
+.crm-agendadas-barra { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+.crm-agendada-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 10px;
+    border-radius: 10px;
+    background: #eef5ff;
+    border: 1px solid #cfe0fa;
+    font-size: 0.8rem;
+}
+.crm-agendada-item.is-falhou { background: #fdecec; border-color: #f3c4c4; }
+.crm-agendada-item > i { color: #1d4f91; font-size: 0.95rem; }
+.crm-agendada-item.is-falhou > i { color: #9b1c1c; }
+.crm-agendada-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.crm-agendada-info > span { color: var(--text-light); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.crm-agendada-item form { margin: 0; }
+
+.crm-extras-compositor { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 14px; margin-top: 6px; }
+.crm-detalhe-extra { font-size: 0.82rem; }
+.crm-detalhe-extra > summary { cursor: pointer; font-weight: 700; color: var(--secondary-color); list-style: none; display: inline-flex; align-items: center; gap: 0.35rem; padding: 4px 0; }
+.crm-detalhe-extra > summary::-webkit-details-marker { display: none; }
+.crm-detalhe-extra > summary:hover { color: var(--primary-color); }
+.crm-detalhe-extra[open] { width: 100%; }
+.crm-extra-painel {
+    margin-top: 6px;
+    padding: 10px;
+    border-radius: 12px;
+    background: #faf6f4;
+    border: 1px solid #eadfd8;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.crm-subdetalhe > summary { cursor: pointer; font-size: 0.8rem; font-weight: 600; color: var(--primary-color); }
+.crm-atalhos-hora { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+
+.crm-extra-botao--ia {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid #d5c4f7;
+    background: #f4eeff;
+    color: #5b2bb5;
+    font: inherit;
+    font-size: 0.8rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+.crm-extra-botao--ia:hover { background: #e9dcff; }
+.crm-extra-botao--ia:disabled { opacity: 0.6; cursor: wait; }
+
+.crm-ia-painel {
+    margin-top: 8px;
+    padding: 10px;
+    border-radius: 12px;
+    background: #f7f3ff;
+    border: 1px solid #dcccf9;
+}
+.crm-ia-topo { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 0.84rem; color: #4a2394; }
+.crm-ia-lista { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; }
+.crm-ia-opcao {
+    text-align: left;
+    padding: 8px 10px;
+    border-radius: 10px;
+    border: 1px solid #dcd0f5;
+    background: #fff;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font: inherit;
+    font-size: 0.82rem;
+    color: var(--text-dark);
+    transition: border-color 0.15s, background-color 0.15s;
+}
+.crm-ia-opcao:hover { border-color: #6b3fd0; background: #fbf8ff; }
+.crm-ia-opcao strong { color: #5b2bb5; font-size: 0.78rem; }
+
+/* Editor de menu nos Ajustes do CRM */
+.crm-menu-editor { display: flex; flex-direction: column; gap: 10px; }
+.crm-menu-editor-item { padding: 10px 12px; border-radius: 12px; background: #faf6f4; border: 1px solid #eadfd8; display: flex; flex-direction: column; gap: 6px; }
+
+/* Limpeza de clientes duplicados */
+.crm-dup-grupos { display: flex; flex-direction: column; gap: 14px; }
+.crm-dup-grupo { padding: 14px; border-radius: 14px; background: #faf6f4; border: 1px solid #eadfd8; }
+.crm-dup-grupo.is-ignorado { opacity: 0.75; }
+.crm-dup-campos { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); margin-top: 8px; }
+.crm-dup-ignorar { margin-top: 8px; }

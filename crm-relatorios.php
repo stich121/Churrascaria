@@ -153,7 +153,7 @@ $maiorEsperaHora = max(1, ...array_map(fn ($x) => (float) ($x ?? 0), $relatorio[
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CRM: relatórios - Churrascaria Pampulha</title>
-    <link rel="stylesheet" href="style.css?v=20261201-16">
+    <link rel="stylesheet" href="style.css?v=20261201-17">
     <link rel="stylesheet" href="crm-relatorios.css?v=20261201-3">
     <?php include __DIR__ . '/pwa-head.php'; ?>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
@@ -258,6 +258,9 @@ $maiorEsperaHora = max(1, ...array_map(fn ($x) => (float) ($x ?? 0), $relatorio[
                     'vendas ÷ contatos atendidos', $v('conversao')) ?>
                 <?= crmRelCartao('fa-circle-xmark', 'Vendas perdidas', crmRelNumero($cartoes['perdidas']),
                     $relatorio['vendas_resumo']['por_motivo'] !== [] ? 'mais comum: ' . e((string) array_search(max($relatorio['vendas_resumo']['por_motivo']), $relatorio['vendas_resumo']['por_motivo'], true)) : 'marcadas na ficha da conversa', $v('perdidas', true)) ?>
+                <?php $pesqPeriodo = crmPesquisaResumo($pdo, $casa, $periodo['inicio'], $periodo['fim']); ?>
+                <?= crmRelCartao('fa-star', 'Satisfação (pesquisa)', $pesqPeriodo['media'] !== null ? number_format($pesqPeriodo['media'], 1, ',', '.') . '/5' : '---',
+                    e(crmRelNumero($pesqPeriodo['respondidas'])) . ' resposta(s) de ' . e(crmRelNumero($pesqPeriodo['enviadas'])) . ' · <a href="crm-envios.php?aba=pesquisa">' . e(crmRelNumero($pesqPeriodo['alertas_abertos'])) . ' alerta(s) aberto(s)</a>', null) ?>
                 <?= crmRelCartao('fa-calendar-check', 'Reservas de quem conversou', crmRelNumero($reservasContatos['total']),
                     e(crmRelNumero($reservasContatos['pessoas'])) . ' pessoa(s) · ' . e(crmRelNumero($reservasContatos['pelo_crm'])) . ' feita(s) pelo CRM, o resto em outras telas') ?>
                 <?= crmRelCartao('fa-receipt', 'Custo estimado da Meta', crmRelDinheiro($custo['total']),
@@ -509,7 +512,7 @@ $maiorEsperaHora = max(1, ...array_map(fn ($x) => (float) ($x ?? 0), $relatorio[
                                         <td class="crm-rel-num"><?= $perdida ? '' : ($venda['valor_final'] > 0 ? e(crmRelDinheiro($venda['valor_final'])) : '<small>a definir</small>') ?></td>
                                         <td class="crm-rel-num"><?= $venda['pessoas'] ? (int) $venda['pessoas'] : '' ?></td>
                                         <td><?= e((string) ($venda['funcionario_nome'] ?: '---')) ?></td>
-                                        <td><a class="crm-link-conversa" href="crm.php?c=<?= (int) $venda['conversa_id'] ?>&amp;ficha=1#crm-resultado" title="Abrir a conversa"><i class="fa-solid fa-comments"></i><span class="sr-only">Abrir a conversa</span></a></td>
+                                        <td><?php if ($venda['conversa_id']): ?><a class="crm-link-conversa" href="crm.php?c=<?= (int) $venda['conversa_id'] ?>&amp;ficha=1#crm-resultado" title="Abrir a conversa"><i class="fa-solid fa-comments"></i><span class="sr-only">Abrir a conversa</span></a><?php elseif ($venda['oportunidade_id']): ?><a class="crm-link-conversa" href="crm-funil.php?editar=<?= (int) $venda['oportunidade_id'] ?>" title="Abrir no funil"><i class="fa-solid fa-filter-circle-dollar"></i><span class="sr-only">Abrir no funil</span></a><?php endif; ?></td>
                                     </tr>
                                 <?php endforeach; ?>
                             </tbody>

@@ -122,6 +122,7 @@ CREATE TABLE IF NOT EXISTS crm_conversas (
     ultima_msg_em DATETIME NULL,
     ultima_msg_previa VARCHAR(200) NOT NULL DEFAULT '',
     aviso_ausencia_em DATETIME NULL,
+    menu_em DATETIME NULL,
     criado_em DATETIME NOT NULL,
     UNIQUE KEY uq_crm_conversa_contato (canal, contato_externo),
     KEY idx_crm_conversa_ultima (ultima_msg_em),
@@ -260,7 +261,7 @@ CREATE TABLE IF NOT EXISTS crm_envios (
 -- Relatórios do CRM: resultado das conversas (venda/perda; a reserva criada pelo CRM vira venda sozinha)
 CREATE TABLE IF NOT EXISTS crm_vendas (
     id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    conversa_id INT UNSIGNED NOT NULL,
+    conversa_id INT UNSIGNED NULL,
     resultado VARCHAR(10) NOT NULL DEFAULT 'ganha',
     tipo VARCHAR(20) NULL,
     descricao VARCHAR(200) NULL,
@@ -290,6 +291,97 @@ CREATE TABLE IF NOT EXISTS crm_atividades (
     KEY idx_crm_atividade_criado (criado_em),
     KEY idx_crm_atividade_conversa (conversa_id),
     CONSTRAINT fk_crm_atividade_conversa FOREIGN KEY (conversa_id) REFERENCES crm_conversas(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Funil de eventos e orçamentos (aniversários, confraternizações, casamentos)
+CREATE TABLE IF NOT EXISTS crm_oportunidades (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    conversa_id INT UNSIGNED NULL,
+    cliente_id INT UNSIGNED NULL,
+    nome VARCHAR(100) NOT NULL,
+    telefone VARCHAR(20) NULL,
+    churrascaria VARCHAR(60) NULL,
+    tipo VARCHAR(20) NOT NULL DEFAULT 'outro',
+    etapa VARCHAR(15) NOT NULL DEFAULT 'novo',
+    valor DECIMAL(10,2) NOT NULL DEFAULT 0,
+    data_evento DATE NULL,
+    pessoas SMALLINT UNSIGNED NULL,
+    retorno_em DATE NULL,
+    retorno_nota VARCHAR(200) NULL,
+    retorno_avisado_em DATE NULL,
+    observacao TEXT NULL,
+    motivo_perda VARCHAR(20) NULL,
+    venda_id INT UNSIGNED NULL,
+    responsavel_id INT UNSIGNED NULL,
+    responsavel_nome VARCHAR(100) NULL,
+    criado_por_nome VARCHAR(100) NULL,
+    criado_em DATETIME NOT NULL,
+    atualizado_em DATETIME NOT NULL,
+    etapa_em DATETIME NOT NULL,
+    KEY idx_crm_oportunidade_etapa (etapa, etapa_em),
+    KEY idx_crm_oportunidade_retorno (retorno_em),
+    KEY idx_crm_oportunidade_conversa (conversa_id),
+    CONSTRAINT fk_crm_oportunidade_conversa FOREIGN KEY (conversa_id) REFERENCES crm_conversas(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Pesquisa de satisfação depois da visita
+CREATE TABLE IF NOT EXISTS crm_pesquisas (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    reserva_id INT UNSIGNED NOT NULL,
+    conversa_id INT UNSIGNED NULL,
+    nome VARCHAR(100) NOT NULL DEFAULT '',
+    telefone VARCHAR(20) NOT NULL DEFAULT '',
+    churrascaria VARCHAR(60) NULL,
+    data_visita DATE NULL,
+    nota TINYINT UNSIGNED NULL,
+    resposta VARCHAR(60) NULL,
+    comentario TEXT NULL,
+    alerta TINYINT(1) NOT NULL DEFAULT 0,
+    tratada_em DATETIME NULL,
+    tratada_por VARCHAR(100) NULL,
+    tratamento VARCHAR(500) NULL,
+    enviada_em DATETIME NOT NULL,
+    respondida_em DATETIME NULL,
+    UNIQUE KEY uq_crm_pesquisa_reserva (reserva_id),
+    KEY idx_crm_pesquisa_enviada (enviada_em),
+    KEY idx_crm_pesquisa_alerta (alerta, tratada_em),
+    KEY idx_crm_pesquisa_conversa (conversa_id),
+    CONSTRAINT fk_crm_pesquisa_conversa FOREIGN KEY (conversa_id) REFERENCES crm_conversas(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Mensagens agendadas para uma conversa específica
+CREATE TABLE IF NOT EXISTS crm_agendadas (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    conversa_id INT UNSIGNED NOT NULL,
+    texto TEXT NOT NULL,
+    template_id INT UNSIGNED NULL,
+    variaveis TEXT NULL,
+    enviar_em DATETIME NOT NULL,
+    cancelar_se_responder TINYINT(1) NOT NULL DEFAULT 0,
+    status VARCHAR(15) NOT NULL DEFAULT 'pendente',
+    erro VARCHAR(255) NULL,
+    mensagem_id INT UNSIGNED NULL,
+    criado_por_id INT UNSIGNED NULL,
+    criado_por_nome VARCHAR(100) NULL,
+    criado_em DATETIME NOT NULL,
+    tentado_em DATETIME NULL,
+    enviado_em DATETIME NULL,
+    KEY idx_crm_agendada_fila (status, enviar_em),
+    KEY idx_crm_agendada_conversa (conversa_id),
+    CONSTRAINT fk_crm_agendada_conversa FOREIGN KEY (conversa_id) REFERENCES crm_conversas(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Controle de uso (tokens) das respostas sugeridas por IA
+CREATE TABLE IF NOT EXISTS crm_ia_usos (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    conversa_id INT UNSIGNED NULL,
+    funcionario_id INT UNSIGNED NULL,
+    modelo VARCHAR(60) NOT NULL,
+    tokens_entrada INT UNSIGNED NOT NULL DEFAULT 0,
+    tokens_saida INT UNSIGNED NOT NULL DEFAULT 0,
+    ok TINYINT(1) NOT NULL DEFAULT 0,
+    criado_em DATETIME NOT NULL,
+    KEY idx_crm_ia_criado (criado_em)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- Primeiro administrador (nível 3). Gere o hash localmente com

@@ -238,6 +238,59 @@ function metaWaContexto(?string $citar): array
 }
 
 /**
+ * Mensagem interativa pelo WhatsApp (dentro da janela de 24 h):
+ * - até 3 opções: botões diretos de toque rápido (type=button, título máx. 20 caracteres);
+ * - 4 a 10 opções: menu em lista (type=list, título máx. 24 e descrição máx. 72 caracteres).
+ */
+function metaWaEnviarInterativo(string $paraDigitos, string $texto, array $opcoes, string $tituloBotaoLista = 'Ver opções', ?string $citar = null): array
+{
+    $opcoes = array_values($opcoes);
+    if (count($opcoes) <= 3) {
+        $botoes = [];
+        foreach ($opcoes as $op) {
+            $botoes[] = [
+                'type' => 'reply',
+                'reply' => [
+                    'id' => mb_substr((string) $op['id'], 0, 256),
+                    'title' => mb_substr((string) $op['titulo'], 0, 20),
+                ],
+            ];
+        }
+        $interativo = [
+            'type' => 'button',
+            'body' => ['text' => mb_substr($texto, 0, 1024)],
+            'action' => ['buttons' => $botoes],
+        ];
+    } else {
+        $linhas = [];
+        foreach (array_slice($opcoes, 0, 10) as $op) {
+            $linha = [
+                'id' => mb_substr((string) $op['id'], 0, 200),
+                'title' => mb_substr((string) $op['titulo'], 0, 24),
+            ];
+            if (!empty($op['descricao'])) {
+                $linha['description'] = mb_substr((string) $op['descricao'], 0, 72);
+            }
+            $linhas[] = $linha;
+        }
+        $interativo = [
+            'type' => 'list',
+            'body' => ['text' => mb_substr($texto, 0, 1024)],
+            'action' => [
+                'button' => mb_substr($tituloBotaoLista, 0, 20),
+                'sections' => [['title' => 'Opções', 'rows' => $linhas]],
+            ],
+        ];
+    }
+
+    return metaWaEnviar([
+        'to' => $paraDigitos,
+        'type' => 'interactive',
+        'interactive' => $interativo,
+    ] + metaWaContexto($citar));
+}
+
+/**
  * Reação com emoji a uma mensagem da conversa (qualquer emoji). $emoji vazio tira a reação.
  * A Meta só aceita dentro das 24 h da última mensagem do cliente e para mensagens de até 30 dias.
  */
@@ -384,6 +437,34 @@ function metaPaginaEnviarTexto(string $destinatario, string $texto, bool $humanA
     }
 
     return metaPaginaEnviarCitando($payload, $citar);
+}
+
+/** Mensagem com botões de resposta rápida (quick_replies) pelo Messenger ou Instagram. */
+function metaPaginaEnviarQuickReplies(string $destinatario, string $texto, array $opcoes, bool $humanAgent): array
+{
+    if (!crmPaginaConfigurada()) {
+        return metaSimularEnvio();
+    }
+
+    $quickReplies = [];
+    foreach (array_slice(array_values($opcoes), 0, 10) as $op) {
+        $quickReplies[] = [
+            'content_type' => 'text',
+            'title' => mb_substr((string) $op['titulo'], 0, 20),
+            'payload' => mb_substr((string) $op['id'], 0, 200),
+        ];
+    }
+
+    $payload = [
+        'recipient' => ['id' => $destinatario],
+        'messaging_type' => $humanAgent ? 'MESSAGE_TAG' : 'RESPONSE',
+        'message' => ['text' => mb_substr($texto, 0, 2000), 'quick_replies' => $quickReplies],
+    ];
+    if ($humanAgent) {
+        $payload['tag'] = 'HUMAN_AGENT';
+    }
+
+    return metaPaginaEnviarCitando($payload, null);
 }
 
 /**

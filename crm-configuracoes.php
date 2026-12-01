@@ -262,18 +262,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($acao === 'salvar_automacoes') {
         $valores = [];
-        foreach (['lembrete', 'aniversario', 'confirmacao', 'retomar'] as $finalidade) {
+        foreach (['lembrete', 'aniversario', 'confirmacao', 'retomar', 'pesquisa', 'retorno'] as $finalidade) {
             $id = (int) ($_POST['modelo_' . $finalidade] ?? 0);
             $template = $id > 0 ? crmBuscarTemplate($pdo, $id) : null;
             $valores['modelo_' . $finalidade] = $template !== null ? (string) $template['id'] : '';
         }
-        foreach (['auto_lembrete', 'auto_aniversario', 'auto_confirmar_botao', 'auto_cancelar_botao', 'ausencia_ativa'] as $chave) {
+        foreach (['auto_lembrete', 'auto_aniversario', 'auto_pesquisa', 'funil_aviso', 'auto_confirmar_botao', 'auto_cancelar_botao', 'ausencia_ativa'] as $chave) {
             $valores[$chave] = !empty($_POST[$chave]) ? '1' : '0';
         }
         $valores['auto_lembrete_hora'] = crmHoraValida((string) ($_POST['auto_lembrete_hora'] ?? '')) ?? '10:00';
         $valores['auto_aniversario_hora'] = crmHoraValida((string) ($_POST['auto_aniversario_hora'] ?? '')) ?? '09:00';
+        $valores['auto_pesquisa_hora'] = crmHoraValida((string) ($_POST['auto_pesquisa_hora'] ?? '')) ?? '11:00';
+        $valores['funil_aviso_hora'] = crmHoraValida((string) ($_POST['funil_aviso_hora'] ?? '')) ?? '09:00';
         $valores['auto_lembrete_dias'] = (string) max(0, min(3, (int) ($_POST['auto_lembrete_dias'] ?? 1)));
-        foreach (['texto_confirmado', 'texto_cancelamento', 'texto_reserva_criada', 'ausencia_texto'] as $chave) {
+        $valores['retorno_dias'] = (string) max(7, min(3650, (int) ($_POST['retorno_dias'] ?? 90)));
+        $gerenteAlerta = (int) ($_POST['pesquisa_alerta_funcionario'] ?? 0);
+        $valores['pesquisa_alerta_funcionario'] = $gerenteAlerta > 0 ? (string) $gerenteAlerta : '';
+        foreach (['pesquisa_link_pampulha', 'pesquisa_link_casarao'] as $chaveLink) {
+            $link = trim((string) ($_POST[$chaveLink] ?? ''));
+            if ($link !== '' && !preg_match('#^https?://#i', $link)) {
+                crmConfigAvisar('erro', 'O link de avaliação do Google deve começar com https://', 'automacoes');
+            }
+            $valores[$chaveLink] = mb_substr($link, 0, 500);
+        }
+        foreach (['texto_confirmado', 'texto_cancelamento', 'texto_reserva_criada', 'ausencia_texto', 'pesquisa_texto_alta', 'pesquisa_texto_sem_link', 'pesquisa_texto_baixa'] as $chave) {
             $texto = crmLimparTexto((string) ($_POST[$chave] ?? ''), 1000);
             $valores[$chave] = $texto !== '' ? $texto : CRM_AJUSTES_PADRAO[$chave];
         }
@@ -293,16 +305,87 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($valores['auto_aniversario'] === '1' && $valores['modelo_aniversario'] === '') {
             crmConfigAvisar('erro', 'Para ligar o parabéns automático, escolha o modelo de aniversário.', 'automacoes');
         }
+        if ($valores['auto_pesquisa'] === '1' && $valores['modelo_pesquisa'] === '') {
+            crmConfigAvisar('erro', 'Para ligar a pesquisa de satisfação automática, escolha o modelo de pesquisa.', 'automacoes');
+        }
 
         crmSalvarAjustes($pdo, $valores);
         Logger::audit('crm_automacoes_salvas', [
             'auto_lembrete' => $valores['auto_lembrete'],
             'auto_aniversario' => $valores['auto_aniversario'],
+            'auto_pesquisa' => $valores['auto_pesquisa'],
             'ausencia_ativa' => $valores['ausencia_ativa'],
             'auto_confirmar_botao' => $valores['auto_confirmar_botao'],
             'auto_cancelar_botao' => $valores['auto_cancelar_botao'],
         ]);
         crmConfigAvisar('ok', 'Automações salvas.', 'automacoes');
+    }
+
+    if ($acao === 'salvar_menu') {
+        $menuAuto = !empty($_POST['menu_auto']) ? '1' : '0';
+        $menuTexto = crmLimparTexto((string) ($_POST['menu_texto'] ?? ''), 1024);
+        if ($menuTexto === '') {
+            $menuTexto = CRM_AJUSTES_PADRAO['menu_texto'];
+        }
+        $opcoesPost = (array) ($_POST['menu_op'] ?? []);
+        $opcoes = [];
+        $usadas = [];
+        foreach ($opcoesPost as $item) {
+            if (!is_array($item)) {
+                continue;
+            }
+            $titulo = trim(mb_substr(crmLimparTexto((string) ($item['titulo'] ?? ''), 40), 0, 24));
+            if ($titulo === '') {
+                continue;
+            }
+            $chave = strtolower(preg_replace('/[^a-z0-9_]+/i', '_', (string) ($item['chave'] ?? '')) ?? '');
+            $chave = trim($chave, '_');
+            if ($chave === '' || isset($usadas[$chave])) {
+                $chave = 'op_' . (count($opcoes) + 1);
+            }
+            $usadas[$chave] = true;
+            $opcoes[] = [
+                'chave' => mb_substr($chave, 0, 24),
+                'titulo' => $titulo,
+                'descricao' => trim(mb_substr(crmLimparTexto((string) ($item['descricao'] ?? ''), 100), 0, 72)),
+                'resposta' => crmLimparTexto((string) ($item['resposta'] ?? ''), 1500),
+                'chamar_equipe' => !empty($item['chamar_equipe']),
+            ];
+            if (count($opcoes) >= 10) {
+                break;
+            }
+        }
+        if ($opcoes === []) {
+            crmConfigAvisar('erro', 'Informe pelo menos uma opção no menu.', 'menu');
+        }
+        crmSalvarAjustes($pdo, [
+            'menu_auto' => $menuAuto,
+            'menu_texto' => $menuTexto,
+            'menu_opcoes' => json_encode($opcoes, JSON_UNESCAPED_UNICODE),
+        ]);
+        Logger::audit('crm_menu_salvo', ['menu_auto' => $menuAuto, 'opcoes' => count($opcoes)]);
+        crmConfigAvisar('ok', 'Menu com botões salvo.', 'menu');
+    }
+
+    if ($acao === 'restaurar_menu') {
+        crmSalvarAjustes($pdo, ['menu_opcoes' => '', 'menu_texto' => CRM_AJUSTES_PADRAO['menu_texto']]);
+        crmConfigAvisar('ok', 'Opções padrão do menu restauradas.', 'menu');
+    }
+
+    if ($acao === 'salvar_ia') {
+        $iaAtiva = !empty($_POST['ia_ativa']) ? '1' : '0';
+        if ($iaAtiva === '1' && !crmIaConfigurada()) {
+            crmConfigAvisar('erro', 'Preencha ANTHROPIC_API_KEY no config.php antes de ligar a IA.', 'ia');
+        }
+        $limiteDia = max(1, min(2000, (int) ($_POST['ia_limite_dia'] ?? 100)));
+        $informacoes = crmLimparTexto((string) ($_POST['ia_informacoes'] ?? ''), 8000);
+        crmSalvarAjustes($pdo, [
+            'ia_ativa' => $iaAtiva,
+            'ia_limite_dia' => (string) $limiteDia,
+            'ia_informacoes' => $informacoes,
+        ]);
+        Logger::audit('crm_ia_salva', ['ia_ativa' => $iaAtiva, 'limite_dia' => $limiteDia]);
+        crmConfigAvisar('ok', 'Configurações de IA salvas.', 'ia');
     }
 
     if ($acao === 'rodar_automacoes') {
@@ -366,6 +449,10 @@ $etiquetas = $pdo->query('SELECT e.*, (SELECT COUNT(*) FROM crm_conversa_etiquet
 $respostas = $pdo->query('SELECT * FROM crm_respostas_rapidas ORDER BY atalho')->fetchAll(PDO::FETCH_ASSOC);
 $ajustes = crmAjustes($pdo);
 $horarios = crmHorarios($pdo);
+$menuOpcoes = crmMenuOpcoes($pdo);
+$equipeAtiva = $pdo->query('SELECT id, nome FROM funcionarios WHERE ativo = 1 ORDER BY nome')->fetchAll(PDO::FETCH_ASSOC);
+$iaUsosHoje = crmIaUsosHoje($pdo);
+$iaResumoMes = crmIaResumoMes($pdo, crmAgoraDt()->format('Y-m'));
 $aprovados = array_values(array_filter($modelos, fn ($modelo) => $modelo['status'] === 'APPROVED' && $modelo['suportado']));
 $caminhoCron = str_replace('\\', '/', __DIR__) . '/crm-cron.php';
 $abertoAgora = crmAbertoEm($horarios, new DateTime('now', new DateTimeZone(CRM_FUSO)));
@@ -403,7 +490,7 @@ $avisosTecnicos = crmVerAvisosTecnicos();
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Ajustes do CRM - Churrascaria Pampulha</title>
-    <link rel="stylesheet" href="style.css?v=20261201-16">
+    <link rel="stylesheet" href="style.css?v=20261201-17">
     <?php include __DIR__ . '/pwa-head.php'; ?>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
@@ -425,7 +512,8 @@ $avisosTecnicos = crmVerAvisosTecnicos();
             <?php // Abas: o script no fim da página mostra uma seção por vez (pelo #endereço). Sem JavaScript, aparece tudo. ?>
             <nav class="crm-sumario crm-sumario--abas" aria-label="Seções dos ajustes" id="crm-ajustes-abas">
                 <?php foreach ([
-                    'conexao' => ['fa-plug', 'Conexão'], 'automacoes' => ['fa-robot', 'Automações'], 'avisos' => ['fa-bell', 'Avisos'], 'modelos' => ['fa-file-lines', 'Modelos'],
+                    'conexao' => ['fa-plug', 'Conexão'], 'automacoes' => ['fa-robot', 'Automações'], 'menu' => ['fa-list-ul', 'Menu com botões'], 'ia' => ['fa-wand-magic-sparkles', 'IA'],
+                    'avisos' => ['fa-bell', 'Avisos'], 'modelos' => ['fa-file-lines', 'Modelos'],
                     'custo' => ['fa-sack-dollar', 'Custo'], 'etiquetas' => ['fa-tags', 'Etiquetas'], 'respostas' => ['fa-bolt', 'Respostas rápidas'],
                     'simulador' => ['fa-flask', 'Simulador'],
                 ] as $ancoraAba => [$iconeAba, $rotuloAba]): ?>
@@ -523,6 +611,8 @@ $avisosTecnicos = crmVerAvisosTecnicos();
                             'aniversario' => ['Parabéns de aniversário', 'Com oferta, a Meta cobra como marketing.'],
                             'confirmacao' => ['Confirmação de reserva', 'Sai quando a reserva é criada no CRM depois do prazo de 24 h.'],
                             'retomar' => ['Retomar conversa', 'Atalho "Retomar" na conversa que passou das 24 h.'],
+                            'pesquisa' => ['Pesquisa de satisfação', 'No dia seguinte à visita, com botões (ex.: Ótimo / Bom / Precisa melhorar).'],
+                            'retorno' => ['Recuperar quem sumiu', 'Campanha de retorno para clientes sem reserva há mais de 90 dias.'],
                         ];
                         ?>
                         <?php foreach ($finalidades as $finalidade => [$rotuloFinalidade, $ajudaFinalidade]): ?>
@@ -556,6 +646,39 @@ $avisosTecnicos = crmVerAvisosTecnicos();
                         <label class="crm-campo crm-campo--curto"><span>Mandar às</span><input type="time" name="auto_aniversario_hora" value="<?= e(crmHoraValida($ajustes['auto_aniversario_hora']) ?? '09:00') ?>"></label>
                     </div>
                     <p class="crm-ajuda">No dia do aniversário, para os clientes com data de nascimento e telefone. Um parabéns por cliente por ano.</p>
+
+                    <h4><i class="fa-solid fa-star"></i> Pesquisa de satisfação depois da visita</h4>
+                    <div class="crm-form--linha">
+                        <label class="crm-interruptor"><input type="checkbox" name="auto_pesquisa" value="1"<?= $ajustes['auto_pesquisa'] === '1' ? ' checked' : '' ?>><span>Ligado</span></label>
+                        <label class="crm-campo crm-campo--curto"><span>Mandar no dia seguinte às</span><input type="time" name="auto_pesquisa_hora" value="<?= e(crmHoraValida($ajustes['auto_pesquisa_hora']) ?? '11:00') ?>"></label>
+                        <label class="crm-campo"><span>Alertar nota baixa para</span>
+                            <select name="pesquisa_alerta_funcionario">
+                                <option value="0">Todos com aviso ligado</option>
+                                <?php foreach ($equipeAtiva as $pessoaEq): ?>
+                                    <option value="<?= (int) $pessoaEq['id'] ?>"<?= (int) $ajustes['pesquisa_alerta_funcionario'] === (int) $pessoaEq['id'] ? ' selected' : '' ?>><?= e($pessoaEq['nome']) ?></option>
+                                <?php endforeach; ?>
+                            </select></label>
+                    </div>
+                    <div class="crm-config-grade">
+                        <label class="crm-campo"><span>Link de avaliação no Google — Churrascaria Pampulha</span>
+                            <input type="url" name="pesquisa_link_pampulha" maxlength="500" value="<?= e($ajustes['pesquisa_link_pampulha']) ?>" placeholder="https://g.page/r/.../review"></label>
+                        <label class="crm-campo"><span>Link de avaliação no Google — Casarão Itaú</span>
+                            <input type="url" name="pesquisa_link_casarao" maxlength="500" value="<?= e($ajustes['pesquisa_link_casarao']) ?>" placeholder="https://g.page/r/.../review"></label>
+                    </div>
+                    <label class="crm-campo"><span>Resposta automática para nota alta (use <code>{link}</code> para o link do Google)</span>
+                        <textarea name="pesquisa_texto_alta" rows="2" maxlength="1000"><?= e($ajustes['pesquisa_texto_alta']) ?></textarea></label>
+                    <label class="crm-campo"><span>Resposta para nota alta quando a casa não tem link cadastrado</span>
+                        <textarea name="pesquisa_texto_sem_link" rows="2" maxlength="1000"><?= e($ajustes['pesquisa_texto_sem_link']) ?></textarea></label>
+                    <label class="crm-campo"><span>Resposta automática para nota baixa (abre alerta para o gerente)</span>
+                        <textarea name="pesquisa_texto_baixa" rows="2" maxlength="1000"><?= e($ajustes['pesquisa_texto_baixa']) ?></textarea></label>
+
+                    <h4><i class="fa-solid fa-filter-circle-dollar"></i> Funil de eventos e clientes que sumiram</h4>
+                    <div class="crm-form--linha">
+                        <label class="crm-interruptor"><input type="checkbox" name="funil_aviso" value="1"<?= $ajustes['funil_aviso'] === '1' ? ' checked' : '' ?>><span>Avisar retornos do funil no celular/computador</span></label>
+                        <label class="crm-campo crm-campo--curto"><span>Avisar a partir das</span><input type="time" name="funil_aviso_hora" value="<?= e(crmHoraValida($ajustes['funil_aviso_hora']) ?? '09:00') ?>"></label>
+                        <label class="crm-campo crm-campo--curto"><span>"Quem sumiu": dias sem reserva</span><input type="number" name="retorno_dias" min="7" max="3650" value="<?= (int) ($ajustes['retorno_dias'] ?: 90) ?>"></label>
+                    </div>
+                    <p class="crm-ajuda">Precisa limpar o cadastro antes das campanhas? <a href="clientes-duplicados.php">Abrir limpeza de clientes duplicados</a>.</p>
 
                     <h4><i class="fa-solid fa-hand-pointer"></i> Botões do lembrete</h4>
                     <label class="crm-interruptor"><input type="checkbox" name="auto_confirmar_botao" value="1"<?= $ajustes['auto_confirmar_botao'] === '1' ? ' checked' : '' ?>><span>"Confirmar" confirma a reserva sozinho (fica "Confirmado" no painel e no histórico de alterações)</span></label>
@@ -609,6 +732,83 @@ $avisosTecnicos = crmVerAvisosTecnicos();
                     <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
                     <input type="hidden" name="acao" value="rodar_automacoes">
                     <button type="submit" class="btn btn-outline btn-sm"><i class="fa-solid fa-play"></i>Rodar automações agora</button>
+                </form>
+            </div>
+
+            <div class="reserva-form-card" id="menu">
+                <div class="card-header-bar"><i class="fa-solid fa-list-ul"></i><h3>Botões e menu interativo (WhatsApp, Messenger e Instagram)</h3></div>
+                <p class="crm-ajuda">No WhatsApp, até <strong>3 opções</strong> saem como botões diretos; <strong>4 a 10 opções</strong> saem como menu em lista ("Ver opções"). No Messenger e no Instagram saem como botões de resposta rápida. Quando o cliente toca numa opção, o CRM responde sozinho com o texto configurado abaixo. Você também pode enviar o menu manualmente em qualquer conversa.</p>
+                <form method="POST" action="crm-configuracoes.php" class="crm-form">
+                    <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
+                    <input type="hidden" name="acao" value="salvar_menu">
+                    <label class="crm-interruptor">
+                        <input type="checkbox" name="menu_auto" value="1"<?= $ajustes['menu_auto'] === '1' ? ' checked' : '' ?>>
+                        <span>Enviar este menu automaticamente quando um cliente iniciar conversa (no máximo uma vez a cada 12 h, só dentro do horário de atendimento)</span>
+                    </label>
+                    <label class="crm-campo"><span>Texto de abertura do menu (aceita <code>{saudacao}</code>, <code>{nome}</code>, <code>{churrascaria}</code>)</span>
+                        <textarea name="menu_texto" rows="2" maxlength="1024" required><?= e($ajustes['menu_texto'] ?: CRM_AJUSTES_PADRAO['menu_texto']) ?></textarea></label>
+
+                    <h4>Opções do menu (deixe o título vazio para remover uma opção)</h4>
+                    <div class="crm-menu-editor">
+                        <?php $totalSlots = max(count($menuOpcoes) + 1, 5); ?>
+                        <?php for ($i = 0; $i < min($totalSlots, 10); $i++): $op = $menuOpcoes[$i] ?? ['chave' => '', 'titulo' => '', 'descricao' => '', 'resposta' => '', 'chamar_equipe' => false]; ?>
+                            <div class="crm-menu-editor-item">
+                                <input type="hidden" name="menu_op[<?= $i ?>][chave]" value="<?= e($op['chave']) ?>">
+                                <div class="crm-form-grade">
+                                    <label class="crm-campo"><span>Título do botão (máx. 24 letras)</span>
+                                        <input type="text" name="menu_op[<?= $i ?>][titulo]" maxlength="24" value="<?= e($op['titulo']) ?>" placeholder="Ex.: Fazer reserva"></label>
+                                    <label class="crm-campo"><span>Descrição curta (aparece na lista do WhatsApp)</span>
+                                        <input type="text" name="menu_op[<?= $i ?>][descricao]" maxlength="72" value="<?= e($op['descricao']) ?>" placeholder="Ex.: Agendar mesa"></label>
+                                    <label class="crm-campo crm-campo--largo"><span>Resposta automática ao tocar nesta opção</span>
+                                        <textarea name="menu_op[<?= $i ?>][resposta]" rows="2" maxlength="1500" placeholder="Texto enviado automaticamente quando o cliente escolher esta opção"><?= e($op['resposta']) ?></textarea></label>
+                                </div>
+                                <label class="crm-check">
+                                    <input type="checkbox" name="menu_op[<?= $i ?>][chamar_equipe]" value="1"<?= !empty($op['chamar_equipe']) ? ' checked' : '' ?>>
+                                    <span>Destacar na conversa que o cliente pediu atendimento humano</span>
+                                </label>
+                            </div>
+                        <?php endfor; ?>
+                    </div>
+                    <div class="crm-botoes">
+                        <button type="submit" class="btn btn-primary btn-sm"><i class="fa-solid fa-floppy-disk"></i>Salvar menu com botões</button>
+                    </div>
+                </form>
+                <form method="POST" action="crm-configuracoes.php" class="crm-form-separado" onsubmit="return confirm('Restaurar as 4 opções padrão (Fazer reserva, Ver cardápio, Endereço e Falar com atendente)?')">
+                    <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
+                    <input type="hidden" name="acao" value="restaurar_menu">
+                    <button type="submit" class="crm-link-botao"><i class="fa-solid fa-rotate-left"></i> Restaurar opções padrão</button>
+                </form>
+            </div>
+
+            <div class="reserva-form-card" id="ia">
+                <div class="card-header-bar"><i class="fa-solid fa-wand-magic-sparkles"></i><h3>Respostas sugeridas por IA (opcional)</h3></div>
+                <p class="crm-faixa crm-faixa--aviso"><i class="fa-solid fa-circle-info"></i> <span><strong>Opcional e paga por uso:</strong> cada clique em "Sugerir com IA" na conversa consulta a API da Anthropic (cobrança em dólar por token). A IA <strong>nunca envia mensagem sozinha</strong> — apenas sugere 3 respostas para a equipe revisar e enviar.</span></p>
+                <div class="crm-tabela-rolagem"><table class="crm-tabela">
+                    <thead><tr><th>Configuração no config.php</th><th>Situação</th><th>Valor</th></tr></thead>
+                    <tbody>
+                        <tr>
+                            <td>ANTHROPIC_API_KEY (chave da API)</td>
+                            <td><?= crmIaConfigurada() ? '<span class="crm-selo crm-selo--verde"><i class="fa-solid fa-circle-check"></i> Preenchido</span>' : '<span class="crm-selo crm-selo--ambar"><i class="fa-solid fa-circle-minus"></i> Falta</span>' ?></td>
+                            <td><code><?= e(crmIaConfigurada() ? crmMascarar($config['ia_chave']) : '---') ?></code></td>
+                        </tr>
+                        <tr>
+                            <td>CRM_IA_MODELO (modelo usado)</td>
+                            <td><span class="crm-selo crm-selo--azul">Ativo</span></td>
+                            <td><code><?= e(crmIaModelo()) ?></code></td>
+                        </tr>
+                    </tbody>
+                </table></div>
+                <p class="crm-ajuda">Uso hoje: <strong><?= $iaUsosHoje ?></strong> de <?= (int) ($ajustes['ia_limite_dia'] ?: 100) ?> sugestão(ões) · Neste mês: <strong><?= $iaResumoMes['pedidos'] ?></strong> pedido(s) (<?= number_format($iaResumoMes['entrada'], 0, ',', '.') ?> tokens entrada / <?= number_format($iaResumoMes['saida'], 0, ',', '.') ?> saída).</p>
+                <form method="POST" action="crm-configuracoes.php" class="crm-form">
+                    <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
+                    <input type="hidden" name="acao" value="salvar_ia">
+                    <div class="crm-form--linha">
+                        <label class="crm-interruptor"><input type="checkbox" name="ia_ativa" value="1"<?= $ajustes['ia_ativa'] === '1' ? ' checked' : '' ?><?= !crmIaConfigurada() ? ' disabled' : '' ?>><span>Mostrar botão "Sugerir com IA" nas conversas</span></label>
+                        <label class="crm-campo crm-campo--curto"><span>Limite de sugestões por dia</span><input type="number" name="ia_limite_dia" min="1" max="2000" value="<?= (int) ($ajustes['ia_limite_dia'] ?: 100) ?>"></label>
+                    </div>
+                    <label class="crm-campo"><span>Cardápio, preços, horários, endereços e regras das casas (a IA só pode responder usando o que está aqui)</span>
+                        <textarea name="ia_informacoes" rows="8" maxlength="8000" placeholder="Ex.:&#10;Churrascaria Pampulha: endereço, horário de funcionamento, preço do rodízio (seg-sex / fim de semana / criança), estacionamento, regras de aniversariante...&#10;&#10;Casarão Itaú: endereço, horários, valores e espaços para eventos..."><?= e($ajustes['ia_informacoes']) ?></textarea></label>
+                    <button type="submit" class="btn btn-primary btn-sm"><i class="fa-solid fa-floppy-disk"></i>Salvar ajustes da IA</button>
                 </form>
             </div>
 

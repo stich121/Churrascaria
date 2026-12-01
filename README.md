@@ -1204,3 +1204,68 @@ Banco MariaDB temporário e `php -S` local, entrando como desenvolvedor:
 - **Versão nova do CSS** (`style.css?v=20261201-16`) em todas as páginas que o usam: `area-reservas.php`, `clientes.php`, `dashboard.php`, `funcionarios.php`, `historico.php`, `logs.php`, `mesas.php`, `painel-reservas.php`, `tipos-reserva.php`, `trocar-senha.php` e as telas do CRM. O `crm.js` foi para `v=20261201-6` e o `crm-midia.js` para `v=20261201-4`.
 - **Banco:** versão **6** do CRM. Atualiza sozinho no primeiro acesso (coluna `resposta_a_id` e tabela `crm_push`).
 - **Na Hostinger:** precisa de HTTPS (já tem) e das extensões `openssl` e `curl` do PHP, que o CRM já usa.
+
+---
+
+## 🚀 CRM 01/12/2026: funil de eventos, pesquisa de satisfação, quem sumiu, menu com botões, mensagens agendadas, limpeza de clientes e sugestões por IA
+
+### 1. Funil de eventos e orçamentos (`crm-funil.php`, `lib/CrmFunil.php`)
+- Nova tela **CRM > Funil** para acompanhar aniversários, confraternizações, casamentos e eventos de empresa em 5 etapas: **Novo contato → Orçamento enviado → Negociando → Fechado / Perdido**.
+- Cada orçamento guarda cliente/empresa, telefone, casa, tipo de evento, valor estimado, data do evento, número de pessoas, responsável, observações e **lembrete de retorno** (data e nota, ex.: *"ligar de volta dia 10"*).
+- **Retornos:** orçamentos com retorno para hoje ou atrasado aparecem no topo do Funil (com botões **Feito** e **+3 dias**), num cartão do Painel do dia (`crm.php`) e geram **aviso push** no celular/computador pelo cron (`funil_aviso` e `funil_aviso_hora` em Ajustes do CRM).
+- **Integração com Relatórios e Ficha:** mover um orçamento para **Fechado** ou **Perdido** (exigindo motivo da perda) registra o resultado em `crm_vendas` (entra em `crm-relatorios.php`, inclusive para orçamentos criados sem conversa); reabrir ou excluir remove o resultado. A ficha da conversa ganhou o bloco **"Eventos e orçamentos"** para criar e acompanhar orçamentos sem sair do chat.
+
+### 2. Pesquisa de satisfação depois da visita (`lib/CrmPesquisa.php`, `crm-envios.php?aba=pesquisa`)
+- Envio manual (aba **Envios > Pesquisa de satisfação**) ou automático pelo cron no dia seguinte à reserva (`auto_pesquisa`, desligado por padrão; entra apenas quem teve status `Reservado` e não faltou).
+- Usa um modelo aprovado do WhatsApp com botões de resposta rápida (ex.: `pesquisa_satisfacao` — *"Olá, {{1}}! Obrigado pela visita à {{2}}. Como foi sua experiência com a gente?"*, botões: **Ótimo**, **Bom**, **Precisa melhorar**).
+- **Nota alta (4 ou 5):** responde agradecendo e envia o link de avaliação do Google da unidade da reserva (`pesquisa_link_pampulha` e `pesquisa_link_casarao` em Ajustes do CRM).
+- **Nota baixa (1 a 3):** pede desculpas e pergunta o que aconteceu, abre um **alerta para o gerente** (push + destaque no painel do dia e em Envios > Pesquisa) e guarda a mensagem seguinte do cliente como comentário da pesquisa. O gerente pode registrar o que foi feito e marcar o alerta como **tratado**.
+- O resumo de satisfação (média, respostas e alertas abertos) também aparece em **CRM > Relatórios**.
+
+### 3. Recuperar quem sumiu (`crm-envios.php?aba=retorno`, `lib/CrmEnvios.php`)
+- Nova aba **Envios > Quem sumiu** com público pronto de clientes sem reserva há mais de **90 dias** (valor padrão configurável em Ajustes do CRM > Automações e ajustável na tela; opção para incluir quem nunca reservou).
+- Mostra última visita, há quantos dias o cliente não reserva e total de reservas anteriores, respeitando a casa escolhida no topo. Quem já recebeu campanha de retorno nos últimos 60 dias aparece avisado e desmarcado por padrão.
+- Modelo sugerido para criar na Meta: `saudade_retorno` (categoria Marketing, botão *"Quero reservar"*).
+
+### 4. Botões e menu interativo (`lib/CrmMenu.php`, `lib/MetaApi.php`, `crm-configuracoes.php#menu`)
+- Padrão pronto com 4 opções: **Fazer reserva**, **Ver cardápio**, **Endereço** e **Falar com atendente** (editáveis em **Ajustes do CRM > Menu com botões**).
+- **Envio na Meta:** no WhatsApp, até 3 opções saem como botões diretos (`interactive` tipo `button`) e 4 a 10 opções saem como menu em lista (`interactive` tipo `list`, respeitando o limite da Cloud API); no Messenger e no Instagram, saem como `quick_replies`.
+- **Uso manual e automático:** pode ser enviado direto da conversa (botão **Menu / Botões**, usando o menu padrão ou montando opções avulsas na hora) ou automaticamente como boas-vindas (desligado por padrão, no máximo 1 vez a cada 12 h dentro do horário de atendimento). Quando o cliente toca numa opção (`crm:menu:<chave>`), o webhook envia a resposta configurada (e destaca pedido de atendimento humano quando marcado).
+- No modo de teste, clicar nos botões do balão simula o toque do cliente pelo mesmo caminho do webhook.
+
+### 5. Mensagem agendada para uma conversa específica (`lib/CrmAgendadas.php`, `crm.php`)
+- Botão **Agendar envio** abaixo do compositor da conversa, com atalhos rápidos (*+2 horas*, *Amanhã 10h*, *Amanhã 14h*) ou data/hora livre (até 180 dias).
+- Aceita texto livre (avisando quando o horário cair fora do prazo de 24 h) ou modelo aprovado no WhatsApp (recomendado para depois das 24 h), além da opção **"Cancelar sozinho se o cliente escrever antes desse horário"**.
+- Agendamentos pendentes e falhas recentes ficam visíveis numa barra acima do compositor com botão **Cancelar**. O envio no horário é feito pelo cron (`crm-cron.php`).
+
+### 6. Juntar clientes duplicados e corrigir nome = telefone (`clientes-duplicados.php`, `lib/CrmClientes.php`)
+- Nova tela **Limpar duplicados** acessível por botão em **Clientes** (nível Gerente ou superior) e por link em Ajustes do CRM.
+- **Telefones duplicados:** agrupa clientes pela mesma chave normalizada (DDD + 8 últimos dígitos, pegando diferenças de pontuação, DDI 55 e 9º dígito). Ao juntar (dentro de transação SQL), mantém o cadastro principal com o melhor nome e data de nascimento, transfere conversas do CRM, orçamentos do funil e envios, padroniza o telefone das reservas e grava tudo no histórico. Permite marcar grupos como *"não são a mesma pessoa"* para ignorar.
+- **Nome que é telefone:** lista clientes cadastrados com número no lugar do nome (ex.: `"31 994504084"`) e sugere automaticamente o nome real achado nas conversas do CRM ou nas reservas com o mesmo telefone.
+
+### 7. Respostas sugeridas por IA (`lib/CrmIa.php`, `crm-configuracoes.php#ia`, `crm.php`, `crm.js`)
+- Recurso **opcional e pago por uso** (desligado por padrão). A chave `ANTHROPIC_API_KEY` (e opcionalmente `CRM_IA_MODELO`, padrão `claude-haiku-4-5-20251001`) fica apenas no `config.php` fora da `public_html`, nunca no banco nem no GitHub.
+- Em **Ajustes do CRM > IA**, é possível ligar/desligar, definir o limite diário de pedidos (`ia_limite_dia`), cadastrar o cardápio/preços/horários/endereços das casas (`ia_informacoes`) e acompanhar o uso de tokens no dia e no mês (`crm_ia_usos`).
+- Quando ligada, o botão **Sugerir com IA** aparece na conversa e gera 3 sugestões curtas baseadas nas últimas 12 mensagens, nos dados de reserva/orçamento do cliente e no cardápio cadastrado. A IA **nunca envia mensagem sozinha**: clicar numa sugestão preenche o campo de texto para o atendente revisar e enviar.
+
+### Banco (versão 7 do CRM — atualiza sozinho no primeiro acesso)
+- Novas tabelas: `crm_oportunidades`, `crm_pesquisas`, `crm_agendadas` e `crm_ia_usos`.
+- Coluna nova `crm_conversas.menu_em` e `crm_vendas.conversa_id` passando a aceitar `NULL` (vendas fechadas pelo funil sem conversa vinculada). `schema.sql` atualizado.
+
+### Testes (01/12/2026)
+- Sintaxe verificada com `php -l` em todos os arquivos `.php` (0 erros) e `node --check` em `crm.js` e `crm-envios.js` (0 erros).
+- Bateria automatizada em MariaDB temporário isolado (UTF-8mb4) + servidor PHP local + simulador HTTP local da API da Anthropic (42 verificações funcionais + 10 telas HTTP logado como desenvolvedor + 3 endpoints AJAX + `crm-cron.php` via CLI):
+  - **Funil:** criação, retorno atrasado, movimentação entre todas as etapas, registro e remoção em `crm_vendas` sem conversa, exibição nos relatórios e recusa de "Perdido" sem motivo;
+  - **Pesquisa:** elegibilidade excluindo faltas, criação e processamento de lote, clique em nota alta via webhook enviando link do Google da Pampulha, clique em nota baixa gerando alerta + captura do comentário seguinte via webhook + marcação como tratado;
+  - **Quem sumiu:** filtro de 90 dias com e sem "incluir quem nunca reservou";
+  - **Menu com botões:** envio do menu padrão (4 opções com payloads `crm:menu:*`) e resposta automática ao toque;
+  - **Mensagens agendadas:** rejeição de horário passado, envio pelo cron quando vence e cancelamento automático quando o cliente responde antes;
+  - **Clientes duplicados:** detecção com/sem 9º dígito, detecção de nome=telefone com sugestão da conversa, mesclagem em transação transferindo conversa e padronizando telefone da reserva;
+  - **IA:** geração de 3 sugestões via mock HTTP da Anthropic, contabilização de tokens em `crm_ia_usos` e chamada AJAX `acao=sugerir_ia`;
+  - **Telas HTTP:** `crm.php`, `crm.php?c=1`, `crm-funil.php`, `crm-funil.php?novo=1`, `crm-envios.php?aba=pesquisa`, `crm-envios.php?aba=retorno`, `crm-relatorios.php`, `crm-configuracoes.php`, `clientes.php` e `clientes-duplicados.php` responderam HTTP 200 sem erros, warnings ou notices de PHP.
+- **Não testado:** chamadas reais à API da Meta e à API paga da Anthropic (faltam conta/chaves reais em produção).
+
+### Arquivos
+- **Novos:** `crm-funil.php`, `clientes-duplicados.php`, `lib/CrmFunil.php`, `lib/CrmPesquisa.php`, `lib/CrmMenu.php`, `lib/CrmAgendadas.php`, `lib/CrmClientes.php` e `lib/CrmIa.php`.
+- **Alterados:** `crm.php`, `crm.js`, `crm-envios.php`, `crm-relatorios.php`, `crm-configuracoes.php`, `clientes.php`, `style.css`, `schema.sql`, `config.example.php`, `lib/Crm.php`, `lib/CrmAutomacao.php`, `lib/CrmEnvios.php`, `lib/CrmRelatorios.php`, `lib/CrmReservas.php`, `lib/CrmTela.php` e `lib/MetaApi.php`.
+- **Versão nova do CSS** (`style.css?v=20261201-17`) em todas as páginas que o usam (`area-reservas.php`, `clientes.php`, `dashboard.php`, `funcionarios.php`, `historico.php`, `logs.php`, `mesas.php`, `painel-reservas.php`, `tipos-reserva.php`, `trocar-senha.php` e telas do CRM). `crm.js` atualizado para `v=20261201-7`.

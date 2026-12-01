@@ -573,35 +573,126 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             crmResponder($enviou, $enviou ? ($finalidade === 'lembrete' ? 'Lembrete enviado.' : 'Parabéns enviado.') : $erroEnvio, $voltar, $ajax);
 
         case 'simular_botao':
-            // Só no modo de teste: faz de conta que o cliente tocou num botão do modelo (passa pelo mesmo caminho do webhook).
-            if (crmWhatsappConfigurado()) {
+            // Só no modo de teste: faz de conta que o cliente tocou num botão do modelo ou do menu (passa pelo mesmo caminho do webhook).
+            if (($conversa['canal'] === 'whatsapp' && crmWhatsappConfigurado()) || ($conversa['canal'] !== 'whatsapp' && crmPaginaConfigurada())) {
                 crmResponder(false, 'A simulação de botão só existe no modo de teste.', $voltar, $ajax);
             }
-            $stmt = $pdo->prepare("SELECT * FROM crm_mensagens WHERE id = ? AND conversa_id = ? AND tipo = 'template' AND status = 'simulada'");
+            $stmt = $pdo->prepare("SELECT * FROM crm_mensagens WHERE id = ? AND conversa_id = ? AND tipo IN ('template', 'menu') AND status = 'simulada'");
             $stmt->execute([(int) ($_POST['mensagem_id'] ?? 0), $conversa['id']]);
             $mensagemSimulada = $stmt->fetch(PDO::FETCH_ASSOC);
             $indice = (int) ($_POST['indice'] ?? -1);
             $botao = $mensagemSimulada ? (crmBotoesTemplate($mensagemSimulada)[$indice] ?? null) : null;
-            if ($botao === null || ($botao['tipo'] ?? '') !== 'QUICK_REPLY' || $conversa['canal'] !== 'whatsapp') {
+            if ($botao === null || ($botao['tipo'] ?? '') !== 'QUICK_REPLY') {
                 crmResponder(false, 'Botão não encontrado.', $voltar, $ajax);
             }
-            $payloadBotao = !empty($mensagemSimulada['reserva_id']) ? 'crm:reserva:' . (int) $mensagemSimulada['reserva_id'] . ':' . $indice : (string) $botao['texto'];
-            crmProcessarPayload($pdo, ['object' => 'whatsapp_business_account', 'entry' => [['id' => '0', 'changes' => [[
-                'field' => 'messages',
-                'value' => [
-                    'messaging_product' => 'whatsapp',
-                    'metadata' => ['phone_number_id' => crmConfig()['wa_phone_number_id'] ?: 'simulado'],
-                    'contacts' => [['wa_id' => $conversa['contato_externo'], 'profile' => ['name' => $conversa['nome_contato']]]],
-                    'messages' => [[
-                        'id' => 'simulado.' . bin2hex(random_bytes(10)),
+            $payloadBotao = (string) ($botao['id'] ?? '');
+            if ($payloadBotao === '') {
+                $payloadBotao = !empty($mensagemSimulada['reserva_id']) ? 'crm:reserva:' . (int) $mensagemSimulada['reserva_id'] . ':' . $indice : (string) $botao['texto'];
+            }
+            $idSimulado = 'simulado.' . bin2hex(random_bytes(10));
+            if ($conversa['canal'] === 'whatsapp') {
+                $ehMenu = $mensagemSimulada['tipo'] === 'menu';
+                $msgSimulada = $ehMenu
+                    ? [
+                        'id' => $idSimulado,
+                        'from' => $conversa['contato_externo'],
+                        'timestamp' => (string) time(),
+                        'type' => 'interactive',
+                        'interactive' => ['type' => 'button_reply', 'button_reply' => ['id' => $payloadBotao, 'title' => (string) $botao['texto']]],
+                    ]
+                    : [
+                        'id' => $idSimulado,
                         'from' => $conversa['contato_externo'],
                         'timestamp' => (string) time(),
                         'type' => 'button',
                         'button' => ['text' => (string) $botao['texto'], 'payload' => $payloadBotao],
-                    ]],
-                ],
-            ]]]]]);
+                    ];
+                crmProcessarPayload($pdo, ['object' => 'whatsapp_business_account', 'entry' => [['id' => '0', 'changes' => [[
+                    'field' => 'messages',
+                    'value' => [
+                        'messaging_product' => 'whatsapp',
+                        'metadata' => ['phone_number_id' => crmConfig()['wa_phone_number_id'] ?: 'simulado'],
+                        'contacts' => [['wa_id' => $conversa['contato_externo'], 'profile' => ['name' => $conversa['nome_contato']]]],
+                        'messages' => [$msgSimulada],
+                    ],
+                ]]]]]);
+            } else {
+                $entradaId = $conversa['canal'] === 'messenger' ? (crmConfig()['page_id'] ?: '1000000000') : (crmConfig()['ig_id'] ?: '1000000001');
+                crmProcessarPayload($pdo, ['object' => $conversa['canal'] === 'messenger' ? 'page' : 'instagram', 'entry' => [['id' => $entradaId, 'time' => time() * 1000, 'messaging' => [[
+                    'sender' => ['id' => $conversa['contato_externo']],
+                    'recipient' => ['id' => $entradaId],
+                    'timestamp' => time() * 1000,
+                    'message' => ['mid' => $idSimulado, 'text' => (string) $botao['texto'], 'quick_reply' => ['payload' => $payloadBotao]],
+                ]]]]]);
+            }
             crmResponder(true, 'Toque simulado em "' . $botao['texto'] . '".', $voltar, $ajax, ['recarregar' => true]);
+
+        case 'enviar_menu':
+            // Envia o menu padrão ("Fazer reserva / Ver cardápio / Endereço / Falar com atendente") ou opções avulsas.
+            if (($_POST['modo_menu'] ?? 'padrao') === 'custom') {
+                $linhasOpcoes = preg_split('/\r?\n/', (string) ($_POST['opcoes_texto'] ?? '')) ?: [];
+                $opcoesCustom = [];
+                foreach ($linhasOpcoes as $linhaOp) {
+                    $linhaOp = trim($linhaOp);
+                    if ($linhaOp !== '') {
+                        $opcoesCustom[] = ['titulo' => $linhaOp];
+                    }
+                }
+                $resultado = crmEnviarInterativo($pdo, $conversa, (string) ($_POST['texto_menu'] ?? ''), $opcoesCustom, $autor, [
+                    'titulo_lista' => (string) ($_POST['titulo_lista'] ?? 'Ver opções'),
+                ]);
+            } else {
+                $resultado = crmEnviarMenuPadrao($pdo, $conversa, $autor, false);
+            }
+            crmResponder($resultado['ok'], $resultado['ok'] ? 'Menu com botões enviado.' : $resultado['erro'], $voltar, $ajax);
+
+        case 'agendar_mensagem':
+            $resultado = crmAgendarMensagem($pdo, $conversa, [
+                'texto' => (string) ($_POST['texto'] ?? ''),
+                'template_id' => (int) ($_POST['template_id'] ?? 0),
+                'variaveis' => (array) ($_POST['variaveis'] ?? []),
+                'enviar_em' => (string) ($_POST['enviar_em'] ?? ''),
+                'cancelar_se_responder' => !empty($_POST['cancelar_se_responder']),
+            ], $autor);
+            $msgOk = 'Mensagem agendada.' . (!empty($resultado['aviso_janela']) ? ' ' . $resultado['aviso_janela'] : '');
+            crmResponder($resultado['ok'], $resultado['ok'] ? $msgOk : $resultado['erro'], $voltar, $ajax, ['recarregar' => $resultado['ok']]);
+
+        case 'cancelar_agendada':
+            $ok = crmCancelarAgendada($pdo, (int) ($_POST['agendada_id'] ?? 0), (int) $conversa['id'], $autor);
+            crmResponder($ok, $ok ? 'Agendamento cancelado.' : 'Agendamento não encontrado ou já enviado.', $voltar, $ajax, ['recarregar' => $ok]);
+
+        case 'sugerir_ia':
+            $clienteIa = crmClienteDaConversa($pdo, $conversa);
+            $telIa = crmTelefoneDaConversa($conversa, $clienteIa);
+            $resumoIa = crmResumoReservas($telIa !== '' ? crmReservasDoTelefone($pdo, $telIa) : []);
+            $oportunidadesIa = crmFunilDaConversa($pdo, $conversa, $telIa);
+            $resultado = crmIaSugerir($pdo, $conversa, $clienteIa, $resumoIa, $oportunidadesIa, $autor, (string) ($_POST['instrucao'] ?? ''));
+            crmResponder($resultado['ok'], $resultado['ok'] ? null : $resultado['erro'], $voltar, $ajax, ['sugestoes' => $resultado['sugestoes']]);
+
+        case 'funil_criar':
+            $resultado = crmFunilSalvar($pdo, [
+                'conversa_id' => (int) $conversa['id'],
+                'nome' => (string) ($_POST['nome'] ?? ''),
+                'telefone' => (string) ($_POST['telefone'] ?? ''),
+                'churrascaria' => (string) ($_POST['churrascaria'] ?? ''),
+                'tipo' => (string) ($_POST['tipo_evento'] ?? 'outro'),
+                'etapa' => (string) ($_POST['etapa'] ?? 'novo'),
+                'valor' => (string) ($_POST['valor'] ?? '0'),
+                'data_evento' => (string) ($_POST['data_evento'] ?? ''),
+                'pessoas' => (string) ($_POST['pessoas'] ?? '0'),
+                'retorno_em' => (string) ($_POST['retorno_em'] ?? ''),
+                'retorno_nota' => (string) ($_POST['retorno_nota'] ?? ''),
+                'observacao' => (string) ($_POST['observacao'] ?? ''),
+            ], $autor);
+            crmResponder($resultado['ok'], $resultado['ok'] ? 'Orçamento criado no funil.' : $resultado['erro'], $voltar . '#crm-funil-ficha', $ajax);
+
+        case 'funil_mover':
+            $resultado = crmFunilMover($pdo, (int) ($_POST['oportunidade_id'] ?? 0), (string) ($_POST['etapa'] ?? ''), $autor, (string) ($_POST['motivo_perda'] ?? ''));
+            crmResponder($resultado['ok'], $resultado['ok'] ? 'Etapa do funil atualizada.' : $resultado['erro'], $voltar . '#crm-funil-ficha', $ajax);
+
+        case 'funil_retorno_feito':
+            $ok = crmFunilRemarcarRetorno($pdo, (int) ($_POST['oportunidade_id'] ?? 0), null, $autor);
+            crmResponder($ok, $ok ? 'Retorno marcado como feito.' : 'Orçamento não encontrado.', $voltar . '#crm-funil-ficha', $ajax);
     }
 
     crmResponder(false, 'Ação desconhecida.', $voltar, $ajax);
@@ -789,6 +880,9 @@ function crmPainelDia(PDO $pdo, ?string $casa): array
         'aniversarios_semana' => (int) $aniversariosSemana->fetchColumn(),
         'parabens_hoje' => (int) $parabens->fetchColumn(),
         'fila' => (int) $pdo->query("SELECT COUNT(*) FROM crm_envios WHERE status = 'pendente'")->fetchColumn(),
+        'agendadas' => crmAgendadasPendentesTotal($pdo),
+        'funil_retornos' => crmFunilRetornos($pdo, $casa, 20),
+        'pesquisa' => crmPesquisaResumo($pdo, $casa),
         'a_confirmar' => crmReservasAConfirmar($pdo, $casa),
     ];
 }
@@ -917,6 +1011,9 @@ $resumoCliente = crmResumoReservas([]);
 $proximaReserva = null;
 $etiquetasConversa = [];
 $vendasConversa = [];
+$oportunidadesConversa = [];
+$agendadasConversa = [];
+$pesquisaConversa = null;
 $lembretesEnviados = [];
 $aniversarioCliente = null;
 $parabensEnviado = null;
@@ -930,6 +1027,9 @@ if ($conversaAtual !== null) {
     $proximaReserva = $resumoCliente['proximas'][0] ?? null;
     $contextoAtual = crmContexto($conversaAtual, $clienteAtual, $proximaReserva, $autor);
     $lembretesEnviados = crmEnviosPorChave($pdo, array_map('crmChaveLembrete', $resumoCliente['proximas']));
+    $oportunidadesConversa = crmFunilDaConversa($pdo, $conversaAtual, $telefoneReservas);
+    $agendadasConversa = crmAgendadasDaConversa($pdo, $conversaAtualId);
+    $pesquisaConversa = crmPesquisaDaConversa($pdo, $conversaAtualId);
     $aniversarioCliente = crmAniversario($clienteAtual['data_nascimento'] ?? null);
     if ($aniversarioCliente !== null) {
         $chaveParabens = crmChaveParabens($clienteAtual);
@@ -1057,7 +1157,7 @@ $configJs = [
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title><?= $contadores['naoLidas'] > 0 ? '(' . $contadores['naoLidas'] . ') ' : '' ?>CRM - Churrascaria Pampulha</title>
-    <link rel="stylesheet" href="style.css?v=20261201-16">
+    <link rel="stylesheet" href="style.css?v=20261201-17">
     <link rel="stylesheet" href="crm-relatorios.css?v=20261201-2">
     <?php include __DIR__ . '/pwa-head.php'; ?>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
@@ -1233,10 +1333,22 @@ $configJs = [
                                     </span>
                                     <em>Enviar parabéns <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></em>
                                 </a>
+                                <a class="crm-cartao-dia<?= $painelDia['funil_retornos'] !== [] ? ' crm-cartao-dia--alerta' : '' ?>" href="crm-funil.php">
+                                    <i class="fa-solid fa-filter-circle-dollar" aria-hidden="true"></i>
+                                    <strong><?= count($painelDia['funil_retornos']) ?></strong>
+                                    <span>retorno(s) do funil hoje/atrasados<?= $painelDia['funil_retornos'] !== [] ? ': ' . e(implode(', ', array_map(fn ($o) => crmPrimeiroNome((string) $o['nome']) ?: (string) $o['nome'], array_slice($painelDia['funil_retornos'], 0, 3)))) : '' ?></span>
+                                    <em>Abrir funil de eventos <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></em>
+                                </a>
+                                <a class="crm-cartao-dia<?= $painelDia['pesquisa']['alertas_abertos'] > 0 ? ' crm-cartao-dia--acao' : '' ?>" href="crm-envios.php?aba=pesquisa">
+                                    <i class="fa-solid fa-star" aria-hidden="true"></i>
+                                    <strong><?= $painelDia['pesquisa']['alertas_abertos'] > 0 ? (int) $painelDia['pesquisa']['alertas_abertos'] : ($painelDia['pesquisa']['media'] !== null ? e(number_format($painelDia['pesquisa']['media'], 1, ',', '.')) . '/5' : '0') ?></strong>
+                                    <span><?= $painelDia['pesquisa']['alertas_abertos'] > 0 ? 'alerta(s) de satisfação para o gerente' : 'pesquisa de satisfação · ' . (int) $painelDia['pesquisa']['respondidas'] . ' resposta(s)' ?></span>
+                                    <em>Ver pesquisas <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></em>
+                                </a>
                                 <a class="crm-cartao-dia" href="crm-configuracoes.php#automacoes">
                                     <i class="fa-solid fa-robot" aria-hidden="true"></i>
-                                    <strong><?= ($ajustes['auto_lembrete'] === '1') + ($ajustes['auto_aniversario'] === '1') + ($ajustes['ausencia_ativa'] === '1') ?>/3</strong>
-                                    <span>automações ligadas<?= $painelDia['fila'] > 0 ? ' · ' . $painelDia['fila'] . ' envio(s) na fila' : '' ?><?= $ajustes['cron_ultima_execucao'] !== '' ? ' · cron rodou ' . e(crmFormatarDataHora($ajustes['cron_ultima_execucao'], true)) : '' ?></span>
+                                    <strong><?= ($ajustes['auto_lembrete'] === '1') + ($ajustes['auto_aniversario'] === '1') + ($ajustes['auto_pesquisa'] === '1') + ($ajustes['ausencia_ativa'] === '1') + ($ajustes['menu_auto'] === '1') ?>/5</strong>
+                                    <span>automações ligadas<?= $painelDia['fila'] > 0 ? ' · ' . $painelDia['fila'] . ' na fila' : '' ?><?= $painelDia['agendadas'] > 0 ? ' · ' . $painelDia['agendadas'] . ' agendada(s)' : '' ?><?= $ajustes['cron_ultima_execucao'] !== '' ? ' · cron ' . e(crmFormatarDataHora($ajustes['cron_ultima_execucao'], true)) : '' ?></span>
                                 </a>
                             </div>
                             <?php $aConfirmar = $painelDia['a_confirmar']; ?>
@@ -1337,6 +1449,29 @@ $configJs = [
                         </div>
 
                         <div class="crm-compositor" id="crm-compositor">
+                            <?php if ($agendadasConversa !== []): ?>
+                                <div class="crm-agendadas-barra" aria-label="Mensagens agendadas">
+                                    <?php foreach ($agendadasConversa as $ag): ?>
+                                        <div class="crm-agendada-item<?= $ag['status'] === 'falhou' ? ' is-falhou' : '' ?>">
+                                            <i class="fa-regular <?= $ag['status'] === 'falhou' ? 'fa-circle-xmark' : 'fa-clock' ?>" aria-hidden="true"></i>
+                                            <div class="crm-agendada-info">
+                                                <strong><?= $ag['status'] === 'falhou' ? 'Agendamento falhou' : 'Agendada para ' . e(crmFormatarDataHora((string) $ag['enviar_em'])) ?></strong>
+                                                <?php if (!empty($ag['template_nome'])): ?><span class="crm-selo crm-selo--azul">modelo <?= e($ag['template_nome']) ?></span><?php endif; ?>
+                                                <?php if (!empty($ag['cancelar_se_responder']) && $ag['status'] === 'pendente'): ?><span class="crm-ajuda">· cancela se responder</span><?php endif; ?>
+                                                <span><?= e(mb_strimwidth((string) $ag['texto'], 0, 100, '…')) ?><?= $ag['status'] === 'falhou' && $ag['erro'] ? ' — ' . e($ag['erro']) : '' ?></span>
+                                            </div>
+                                            <?php if ($ag['status'] === 'pendente'): ?>
+                                                <form method="POST" action="crm.php" class="crm-form-agendada-cancelar" onsubmit="return confirm('Cancelar esta mensagem agendada?')">
+                                                    <input type="hidden" name="acao" value="cancelar_agendada">
+                                                    <input type="hidden" name="agendada_id" value="<?= (int) $ag['id'] ?>">
+                                                    <?= crmCamposConversa($conversaAtual, $filtros) ?>
+                                                    <button type="submit" class="crm-botao-mini crm-botao-mini--vermelho" title="Cancelar agendamento"><i class="fa-solid fa-xmark"></i> Cancelar</button>
+                                                </form>
+                                            <?php endif; ?>
+                                        </div>
+                                    <?php endforeach; ?>
+                                </div>
+                            <?php endif; ?>
                             <?php if (!empty($conversaAtual['descadastrado'])): ?>
                                 <p class="crm-faixa crm-faixa--erro"><i class="fa-solid fa-ban"></i> <span>Este contato pediu para não receber mensagens (em <?= e(crmFormatarDataHora($conversaAtual['descadastrado_em'])) ?>). Nada sai para ele.</span></p>
                                 <form method="POST" action="crm.php" onsubmit="return confirm('Reativar os envios? Faça isso só se o contato pediu para voltar a receber mensagens.')">
@@ -1408,24 +1543,101 @@ $configJs = [
                                         <span id="crm-dica-envio">Enter envia · Shift+Enter quebra linha · <kbd>/</kbd> respostas rápidas · <kbd>:</kbd> emojis · arraste ou cole fotos</span>
                                         <span class="crm-contador-caracteres" id="crm-contador" hidden></span>
                                     </div>
+                                    <div class="crm-ia-painel" id="crm-ia-painel" hidden aria-live="polite">
+                                        <div class="crm-ia-topo">
+                                            <strong><i class="fa-solid fa-wand-magic-sparkles"></i> Sugestões da IA <span class="crm-ajuda">(clique para colocar na mensagem e revisar)</span></strong>
+                                            <button type="button" class="crm-link-botao" id="crm-ia-fechar">Fechar</button>
+                                        </div>
+                                        <div class="crm-ia-lista" id="crm-ia-lista"></div>
+                                    </div>
                                 <?php endif; ?>
 
-                                <?php if ($conversaAtual['canal'] === 'whatsapp'): ?>
-                                    <details class="crm-detalhe-template" id="crm-detalhe-template"<?= $janelaAtual['estado'] === 'fechada' ? ' open' : '' ?>>
-                                        <summary><i class="fa-solid fa-file-lines"></i> Enviar modelo aprovado</summary>
-                                        <?php if ($templatesAprovados === []): ?>
-                                            <p class="crm-ajuda">Nenhum modelo aprovado sincronizado. Sincronize em <a href="crm-configuracoes.php#modelos">Ajustes do CRM</a>.</p>
-                                        <?php else: ?>
-                                            <form method="POST" action="crm.php" class="crm-form" id="crm-form-template">
-                                                <input type="hidden" name="acao" value="enviar_template">
-                                                <?= crmCamposConversa($conversaAtual, $filtros) ?>
-                                                <?= crmCamposTemplate($templatesAprovados, 'conversa') ?>
-                                                <p class="crm-ajuda" id="conversa-custo" hidden></p>
-                                                <button type="submit" class="btn btn-primary btn-sm"><i class="fa-solid fa-paper-plane"></i>Enviar modelo</button>
-                                            </form>
-                                        <?php endif; ?>
+                                <?php
+                                $iaAtivaAgora = crmIaAtiva($pdo);
+                                $amanha10h = crmAgoraDt()->modify('+1 day')->format('Y-m-d') . 'T10:00';
+                                $amanha14h = crmAgoraDt()->modify('+1 day')->format('Y-m-d') . 'T14:00';
+                                $em2Horas = crmAgoraDt()->modify('+2 hours')->format('Y-m-d\TH:i');
+                                ?>
+                                <div class="crm-extras-compositor">
+                                    <?php if ($janelaAtual['estado'] !== 'fechada' && $iaAtivaAgora): ?>
+                                        <button type="button" class="crm-extra-botao crm-extra-botao--ia" id="crm-botao-ia" title="Gera 3 sugestões de resposta com base na conversa e no cardápio">
+                                            <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Sugerir com IA
+                                        </button>
+                                    <?php endif; ?>
+
+                                    <?php if ($janelaAtual['estado'] !== 'fechada'): ?>
+                                        <details class="crm-detalhe-extra" id="crm-detalhe-menu">
+                                            <summary><i class="fa-solid fa-list-ul"></i> Menu / Botões</summary>
+                                            <div class="crm-extra-painel">
+                                                <form method="POST" action="crm.php" class="crm-form-inline crm-form-menu-ajax">
+                                                    <input type="hidden" name="acao" value="enviar_menu">
+                                                    <input type="hidden" name="modo_menu" value="padrao">
+                                                    <?= crmCamposConversa($conversaAtual, $filtros) ?>
+                                                    <button type="submit" class="btn btn-primary btn-sm"><i class="fa-solid fa-paper-plane"></i>Enviar menu padrão (Reserva / Cardápio / Endereço / Atendente)</button>
+                                                </form>
+                                                <details class="crm-subdetalhe">
+                                                    <summary>Montar botões avulsos nesta conversa</summary>
+                                                    <form method="POST" action="crm.php" class="crm-form crm-form-menu-ajax">
+                                                        <input type="hidden" name="acao" value="enviar_menu">
+                                                        <input type="hidden" name="modo_menu" value="custom">
+                                                        <?= crmCamposConversa($conversaAtual, $filtros) ?>
+                                                        <label class="crm-campo"><span>Pergunta / texto</span>
+                                                            <textarea name="texto_menu" rows="2" maxlength="1024" required placeholder="Qual unidade você prefere?"></textarea></label>
+                                                        <label class="crm-campo"><span>Opções (uma por linha · até 3 viram botões diretos, 4 a 10 viram menu em lista)</span>
+                                                            <textarea name="opcoes_texto" rows="3" required placeholder="Churrascaria Pampulha&#10;Casarão Itaú"></textarea></label>
+                                                        <button type="submit" class="btn btn-outline btn-sm"><i class="fa-solid fa-paper-plane"></i>Enviar opções</button>
+                                                    </form>
+                                                </details>
+                                            </div>
+                                        </details>
+                                    <?php endif; ?>
+
+                                    <details class="crm-detalhe-extra" id="crm-detalhe-agendar">
+                                        <summary><i class="fa-regular fa-clock"></i> Agendar envio</summary>
+                                        <form method="POST" action="crm.php" class="crm-form crm-extra-painel" id="crm-form-agendar">
+                                            <input type="hidden" name="acao" value="agendar_mensagem">
+                                            <?= crmCamposConversa($conversaAtual, $filtros) ?>
+                                            <div class="crm-atalhos-hora">
+                                                <span class="crm-ajuda">Atalhos:</span>
+                                                <button type="button" class="crm-botao-mini" data-hora-agendar="<?= e($em2Horas) ?>">+2 horas</button>
+                                                <button type="button" class="crm-botao-mini" data-hora-agendar="<?= e($amanha10h) ?>">Amanhã 10h</button>
+                                                <button type="button" class="crm-botao-mini" data-hora-agendar="<?= e($amanha14h) ?>">Amanhã 14h</button>
+                                            </div>
+                                            <label class="crm-campo"><span>Enviar em (data e horário)</span>
+                                                <input type="datetime-local" name="enviar_em" id="crm-agendar-em" required value="<?= e($amanha10h) ?>"></label>
+                                            <label class="crm-campo"><span>Mensagem (ou deixe vazio e escolha um modelo abaixo)</span>
+                                                <textarea name="texto" id="crm-agendar-texto" rows="2" maxlength="<?= (int) $configJs['limite'] ?>" placeholder="Ex.: Olá! Passando como combinamos para confirmar os detalhes do seu evento."></textarea></label>
+                                            <?php if ($conversaAtual['canal'] === 'whatsapp' && $templatesAprovados !== []): ?>
+                                                <details class="crm-subdetalhe">
+                                                    <summary>Ou agendar um modelo aprovado (recomendado para depois das 24 h)</summary>
+                                                    <?= str_replace(' required>', '>', crmCamposTemplate($templatesAprovados, 'agendar')) ?>
+                                                </details>
+                                            <?php endif; ?>
+                                            <label class="crm-check">
+                                                <input type="checkbox" name="cancelar_se_responder" value="1" checked>
+                                                <span>Cancelar sozinho se o cliente escrever antes desse horário</span>
+                                            </label>
+                                            <button type="submit" class="btn btn-primary btn-sm"><i class="fa-regular fa-clock"></i>Agendar mensagem</button>
+                                        </form>
                                     </details>
-                                <?php endif; ?>
+
+                                    <?php if ($conversaAtual['canal'] === 'whatsapp'): ?>
+                                        <details class="crm-detalhe-template" id="crm-detalhe-template"<?= $janelaAtual['estado'] === 'fechada' ? ' open' : '' ?>>
+                                            <summary><i class="fa-solid fa-file-lines"></i> Enviar modelo aprovado</summary>
+                                            <?php if ($templatesAprovados === []): ?>
+                                                <p class="crm-ajuda">Nenhum modelo aprovado sincronizado. Sincronize em <a href="crm-configuracoes.php#modelos">Ajustes do CRM</a>.</p>
+                                            <?php else: ?>
+                                                <form method="POST" action="crm.php" class="crm-form" id="crm-form-template">
+                                                    <input type="hidden" name="acao" value="enviar_template">
+                                                    <?= crmCamposConversa($conversaAtual, $filtros) ?>
+                                                    <?= crmCamposTemplate($templatesAprovados, 'conversa') ?>
+                                                    <p class="crm-ajuda" id="conversa-custo" hidden></p>
+                                                    <button type="submit" class="btn btn-primary btn-sm"><i class="fa-solid fa-paper-plane"></i>Enviar modelo</button>
+                                                </form>
+                                            <?php endif; ?>
+                                        </details>
+                                    <?php endif; ?>
+                                </div>
                             <?php endif; ?>
                         </div>
                     <?php endif; ?>
@@ -1671,6 +1883,95 @@ $configJs = [
                             <?php endif; ?>
                         </div>
 
+                        <div class="crm-ficha-bloco" id="crm-funil-ficha">
+                            <h4><i class="fa-solid fa-filter-circle-dollar"></i> Eventos e orçamentos</h4>
+                            <?php if ($pesquisaConversa !== null && $pesquisaConversa['respondida_em'] !== null): ?>
+                                <div class="crm-pesquisa-ficha<?= !empty($pesquisaConversa['alerta']) && empty($pesquisaConversa['tratada_em']) ? ' is-alerta' : '' ?>">
+                                    <strong><i class="fa-solid fa-star" aria-hidden="true"></i> Pesquisa: <?= e((string) $pesquisaConversa['resposta']) ?> (<?= (int) $pesquisaConversa['nota'] ?>/5)</strong>
+                                    <?php if (!empty($pesquisaConversa['comentario'])): ?>
+                                        <span>“<?= e($pesquisaConversa['comentario']) ?>”</span>
+                                    <?php endif; ?>
+                                    <a href="crm-envios.php?aba=pesquisa">Ver em Pesquisas</a>
+                                </div>
+                            <?php endif; ?>
+                            <?php if ($oportunidadesConversa === []): ?>
+                                <p class="crm-ajuda">Orçamento de aniversário, confraternização ou casamento? Coloque no <a href="crm-funil.php">funil de eventos</a> para acompanhar com lembrete de retorno.</p>
+                            <?php else: ?>
+                                <ul class="crm-reservas-proximas">
+                                    <?php foreach ($oportunidadesConversa as $op): ?>
+                                        <?php $etapaAberta = in_array($op['etapa'], CRM_FUNIL_ETAPAS_ABERTAS, true); ?>
+                                        <li class="crm-reserva-cartao<?= $op['etapa'] === 'fechado' ? ' is-confirmada' : '' ?>">
+                                            <div class="crm-reserva-topo">
+                                                <strong><?= e(CRM_FUNIL_TIPOS[$op['tipo']] ?? 'Evento') ?><?= (float) $op['valor'] > 0 ? ' · ' . e(crmDinheiroTela((float) $op['valor'])) : '' ?></strong>
+                                                <span class="crm-selo <?= $op['etapa'] === 'fechado' ? 'crm-selo--verde' : ($op['etapa'] === 'perdido' ? 'crm-selo--vermelho' : 'crm-selo--azul') ?>"><?= e(CRM_FUNIL_ETAPAS[$op['etapa']] ?? $op['etapa']) ?></span>
+                                            </div>
+                                            <div class="crm-reserva-info">
+                                                <?= !empty($op['data_evento']) ? 'Evento: ' . e(crmDataCurta((string) $op['data_evento'])) : '' ?>
+                                                <?= !empty($op['pessoas']) ? ' · ' . (int) $op['pessoas'] . ' p.' : '' ?>
+                                                <?= !empty($op['churrascaria']) ? ' · ' . e($op['churrascaria']) : '' ?>
+                                                <?php if (!empty($op['retorno_em']) && $etapaAberta): ?>
+                                                    <br><strong><i class="fa-solid fa-bell" aria-hidden="true"></i> Retorno <?= e(crmDataCurta((string) $op['retorno_em'])) ?></strong><?= $op['retorno_nota'] ? ': ' . e($op['retorno_nota']) : '' ?>
+                                                <?php endif; ?>
+                                            </div>
+                                            <div class="crm-reserva-acoes">
+                                                <?php if (!empty($op['retorno_em']) && $etapaAberta): ?>
+                                                    <form method="POST" action="crm.php">
+                                                        <input type="hidden" name="acao" value="funil_retorno_feito">
+                                                        <input type="hidden" name="oportunidade_id" value="<?= (int) $op['id'] ?>">
+                                                        <?= crmCamposConversa($conversaAtual, $filtros, true) ?>
+                                                        <button type="submit" class="crm-botao-mini crm-botao-mini--verde"><i class="fa-solid fa-check"></i> Retorno feito</button>
+                                                    </form>
+                                                <?php endif; ?>
+                                                <a class="crm-botao-mini" href="crm-funil.php?editar=<?= (int) $op['id'] ?>"><i class="fa-solid fa-pen"></i> Abrir no funil</a>
+                                            </div>
+                                        </li>
+                                    <?php endforeach; ?>
+                                </ul>
+                            <?php endif; ?>
+                            <details class="crm-venda-detalhe">
+                                <summary><i class="fa-solid fa-plus"></i> Novo orçamento no funil</summary>
+                                <form method="POST" action="crm.php" class="crm-form crm-form-venda">
+                                    <input type="hidden" name="acao" value="funil_criar">
+                                    <?= crmCamposConversa($conversaAtual, $filtros, true) ?>
+                                    <label class="crm-venda-campo"><span>Nome / Empresa</span>
+                                        <input type="text" name="nome" maxlength="100" required value="<?= e((string) ($clienteAtual['nome'] ?? $conversaAtual['nome_contato'])) ?>"></label>
+                                    <input type="hidden" name="telefone" value="<?= e((string) ($clienteAtual['telefone'] ?? ($conversaAtual['telefone'] ?? ''))) ?>">
+                                    <div class="crm-venda-duplo">
+                                        <label class="crm-venda-campo"><span>Tipo</span>
+                                            <select name="tipo_evento">
+                                                <?php foreach (CRM_FUNIL_TIPOS as $chaveTipoOp => $rotuloTipoOp): ?>
+                                                    <option value="<?= e($chaveTipoOp) ?>"><?= e($rotuloTipoOp) ?></option>
+                                                <?php endforeach; ?>
+                                            </select></label>
+                                        <label class="crm-venda-campo"><span>Etapa</span>
+                                            <select name="etapa">
+                                                <?php foreach (CRM_FUNIL_ETAPAS_ABERTAS as $etAb): ?>
+                                                    <option value="<?= e($etAb) ?>"><?= e(CRM_FUNIL_ETAPAS[$etAb]) ?></option>
+                                                <?php endforeach; ?>
+                                            </select></label>
+                                    </div>
+                                    <div class="crm-venda-duplo">
+                                        <label class="crm-venda-campo"><span>Valor (R$)</span><input type="text" name="valor" inputmode="decimal" placeholder="0,00" maxlength="15"></label>
+                                        <label class="crm-venda-campo"><span>Pessoas</span><input type="number" name="pessoas" min="0" max="5000" placeholder="ex.: 40"></label>
+                                    </div>
+                                    <div class="crm-venda-duplo">
+                                        <label class="crm-venda-campo"><span>Data do evento</span><input type="date" name="data_evento"></label>
+                                        <label class="crm-venda-campo"><span>Retornar em</span><input type="date" name="retorno_em"></label>
+                                    </div>
+                                    <label class="crm-venda-campo"><span>Lembrete de retorno</span>
+                                        <input type="text" name="retorno_nota" maxlength="200" placeholder="Ex.: ligar de volta dia 10"></label>
+                                    <label class="crm-venda-campo"><span>Casa</span>
+                                        <select name="churrascaria">
+                                            <option value="">A definir</option>
+                                            <?php foreach (CHURRASCARIAS_RESERVA as $casaOpcao): ?>
+                                                <option value="<?= e($casaOpcao) ?>"<?= ($clienteAtual['churrascaria'] ?? $casaCrm) === $casaOpcao ? ' selected' : '' ?>><?= e($casaOpcao) ?></option>
+                                            <?php endforeach; ?>
+                                        </select></label>
+                                    <button type="submit" class="btn btn-primary btn-sm"><i class="fa-solid fa-filter-circle-dollar"></i>Criar orçamento</button>
+                                </form>
+                            </details>
+                        </div>
+
                         <div class="crm-ficha-bloco" id="crm-resultado">
                             <h4><i class="fa-solid fa-sack-dollar"></i> Resultado da conversa</h4>
                             <?php if ($vendasConversa === []): ?>
@@ -1810,7 +2111,7 @@ $configJs = [
     <div class="crm-toasts" id="crm-toasts" aria-live="polite"></div>
 
     <script>window.CrmConfig = <?= json_encode($configJs, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;</script>
-    <script src="crm.js?v=20261201-6"></script>
+    <script src="crm.js?v=20261201-7"></script>
     <script src="crm-midia.js?v=20261201-4"></script>
     <script src="crm-emojis.js?v=20261201-1"></script>
     <?php renderizarControleSessao(); ?>

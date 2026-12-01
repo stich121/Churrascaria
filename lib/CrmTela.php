@@ -337,6 +337,9 @@ function crmTelaMensagens(array $mensagens, string $canal = ''): string
             $rotulos[] = '<i class="fa-solid fa-file-lines"></i> Modelo "' . e($mensagem['template_nome']) . '"'
                 . (isset(CRM_CATEGORIAS_TEMPLATE[$mensagem['template_categoria']]) ? ' · ' . e(CRM_CATEGORIAS_TEMPLATE[$mensagem['template_categoria']]) : '');
         }
+        if ($mensagem['tipo'] === 'menu') {
+            $rotulos[] = '<i class="fa-solid fa-list-ul"></i> Menu com botões';
+        }
         if (!empty($mensagem['automatica'])) {
             $rotulos[] = '<i class="fa-solid fa-robot"></i> Automática';
         }
@@ -363,7 +366,7 @@ function crmTelaMensagens(array $mensagens, string $canal = ''): string
             $html .= '<div class="crm-msg-texto">' . crmTextoMensagem($mensagem['corpo']) . '</div>';
         }
 
-        if ($mensagem['tipo'] === 'template') {
+        if (in_array($mensagem['tipo'], ['template', 'menu'], true)) {
             $html .= crmBotoesMensagem($mensagem);
         }
 
@@ -404,6 +407,7 @@ function crmTelaNavegacao(string $atual, int $aguardando = 0): string
 {
     $itens = [
         'crm.php' => ['fa-comments', 'Conversas'],
+        'crm-funil.php' => ['fa-filter-circle-dollar', 'Funil'],
         'crm-envios.php' => ['fa-paper-plane', 'Envios'],
         'crm-relatorios.php' => ['fa-chart-line', 'Relatórios'],
         'crm-configuracoes.php' => ['fa-sliders', 'Ajustes do CRM'],

@@ -130,7 +130,7 @@ $clientes = $stmt->fetchAll();
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Clientes - Churrascaria Pampulha</title>
-    <link rel="stylesheet" href="style.css?v=20261201-16">
+    <link rel="stylesheet" href="style.css?v=20261201-17">
     <?php include __DIR__ . '/pwa-head.php'; ?>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
@@ -210,6 +210,9 @@ $clientes = $stmt->fetchAll();
                             <a href="clientes.php?churrascaria=<?= e($churrascariaFiltro) ?>" class="btn btn-outline btn-sm">Limpar</a>
                         <?php endif; ?>
                     </form>
+                    <?php if ($nivel >= NIVEL_GERENTE): ?>
+                        <a href="clientes-duplicados.php" class="btn btn-outline btn-sm" title="Juntar clientes repetidos e corrigir nomes com telefone"><i class="fa-solid fa-people-arrows"></i>Limpar duplicados</a>
+                    <?php endif; ?>
                 </div>
             </div>
 

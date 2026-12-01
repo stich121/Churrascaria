@@ -1232,6 +1232,88 @@
         });
     }
 
+    // ── Menu com botões (envio sem recarregar) ──────────────────────────────────
+    document.querySelectorAll('.crm-form-menu-ajax').forEach(function (formulario) {
+        formulario.addEventListener('submit', function (evento) {
+            evento.preventDefault();
+            var botao = formulario.querySelector('button[type="submit"]');
+            if (botao) botao.disabled = true;
+            postar(new FormData(formulario)).then(function (resposta) {
+                if (botao) botao.disabled = false;
+                avisar(resposta.mensagem || (resposta.ok ? 'Menu enviado.' : 'Não deu para enviar o menu.'), resposta.ok ? 'ok' : 'erro');
+                if (resposta.ok) {
+                    var det = document.getElementById('crm-detalhe-menu');
+                    if (det) det.open = false;
+                    atualizar(true);
+                }
+            });
+        });
+    });
+
+    // ── Mensagem agendada (atalhos de horário + puxa texto do compositor) ───────
+    var detalheAgendar = document.getElementById('crm-detalhe-agendar');
+    var campoAgendarTexto = document.getElementById('crm-agendar-texto');
+    var campoAgendarEm = document.getElementById('crm-agendar-em');
+    if (detalheAgendar) {
+        detalheAgendar.addEventListener('toggle', function () {
+            if (detalheAgendar.open && texto && campoAgendarTexto && campoAgendarTexto.value.trim() === '' && texto.value.trim() !== '') {
+                campoAgendarTexto.value = texto.value.trim();
+            }
+        });
+        detalheAgendar.querySelectorAll('[data-hora-agendar]').forEach(function (botao) {
+            botao.addEventListener('click', function () {
+                if (campoAgendarEm) campoAgendarEm.value = botao.getAttribute('data-hora-agendar');
+            });
+        });
+    }
+
+    // ── Respostas sugeridas por IA ──────────────────────────────────────────────
+    var botaoIa = document.getElementById('crm-botao-ia');
+    var painelIa = document.getElementById('crm-ia-painel');
+    var listaIa = document.getElementById('crm-ia-lista');
+    var fecharIa = document.getElementById('crm-ia-fechar');
+    if (fecharIa && painelIa) {
+        fecharIa.addEventListener('click', function () { painelIa.hidden = true; });
+    }
+    if (botaoIa && painelIa && listaIa) {
+        botaoIa.addEventListener('click', function () {
+            botaoIa.disabled = true;
+            painelIa.hidden = false;
+            listaIa.innerHTML = '<p class="crm-ajuda"><i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> Gerando sugestões a partir da conversa e do cardápio…</p>';
+            postar({ acao: 'sugerir_ia', conversa_id: cfg.conversaId }).then(function (resposta) {
+                botaoIa.disabled = false;
+                if (!resposta.ok || !Array.isArray(resposta.sugestoes) || !resposta.sugestoes.length) {
+                    painelIa.hidden = true;
+                    avisar(resposta.mensagem || 'Não foi possível gerar sugestões agora.', 'erro');
+                    return;
+                }
+                listaIa.innerHTML = '';
+                resposta.sugestoes.forEach(function (sug) {
+                    var btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = 'crm-ia-opcao';
+                    var titulo = document.createElement('strong');
+                    titulo.textContent = sug.titulo || 'Sugestão';
+                    var corpo = document.createElement('span');
+                    corpo.textContent = sug.texto || '';
+                    btn.appendChild(titulo);
+                    btn.appendChild(corpo);
+                    btn.addEventListener('click', function () {
+                        if (texto) {
+                            texto.value = sug.texto || '';
+                            texto.focus();
+                            atualizarContador();
+                            ajustarAltura();
+                            salvarRascunho();
+                        }
+                        painelIa.hidden = true;
+                    });
+                    listaIa.appendChild(btn);
+                });
+            });
+        });
+    }
+
     // Funções usadas pelo crm-midia.js (fotos, figurinhas e áudios).
     window.CrmApi = {
         postar: postar,
