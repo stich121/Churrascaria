@@ -5125,3 +5125,37 @@ h1, h2, h3, h4 {
 
 /* Caixas com rolagem própria contêm os textos de leitor de tela (.sr-only é absolute): sem isso a página alarga no celular */
 .crm-tabela-rolagem, .crm-lista, .crm-mensagens, .crm-coluna { position: relative; }
+
+/* ===== CRM: largura das colunas ajustável (01/12/2026) =====
+   O crm.js põe divisores arrastáveis entre lista | conversa | ficha e guarda as larguras em
+   --crm-largura-lista / --crm-largura-ficha (no navegador, por usuário). Sem JS, valem os padrões. */
+.crm-layout { position: relative; grid-template-columns: var(--crm-largura-lista, 340px) minmax(0, 1fr) var(--crm-largura-ficha, 300px); }
+.crm-layout:not(.crm-layout--com-conversa) { grid-template-columns: var(--crm-largura-lista, 340px) minmax(0, 1fr); }
+@media (max-width: 1200px) {
+    .crm-layout.crm-layout--com-conversa { grid-template-columns: var(--crm-largura-lista, 300px) minmax(0, 1fr); }
+    .crm-layout--com-conversa.crm-ficha-aberta { grid-template-columns: var(--crm-largura-lista, 300px) minmax(0, 1fr) var(--crm-largura-ficha, 300px); }
+}
+.crm-divisor {
+    position: absolute; top: 0; bottom: 0; width: 12px; margin-left: -6px; z-index: 5;
+    cursor: col-resize; touch-action: none; background: transparent; border: 0; padding: 0;
+}
+.crm-divisor::after {
+    content: ''; position: absolute; top: 50%; left: 50%; width: 4px; height: 48px; margin: -24px 0 0 -2px;
+    border-radius: 4px; background: rgba(0, 0, 0, 0.12); transition: background 0.15s, height 0.15s, margin 0.15s;
+}
+.crm-divisor:hover::after, .crm-divisor:focus-visible::after, .crm-divisor.is-arrastando::after {
+    background: var(--primary-color); height: 96px; margin-top: -48px;
+}
+.crm-divisor:focus-visible { outline: none; }
+.crm-divisor[hidden] { display: none; }
+html.crm-redimensionando, html.crm-redimensionando * { cursor: col-resize !important; user-select: none !important; }
+.painel-reservas--casarao .crm-divisor:hover::after,
+.painel-reservas--casarao .crm-divisor:focus-visible::after,
+.painel-reservas--casarao .crm-divisor.is-arrastando::after { background: #1b5e20; }
+@media (max-width: 900px) {
+    .crm-layout,
+    .crm-layout:not(.crm-layout--com-conversa),
+    .crm-layout.crm-layout--com-conversa,
+    .crm-layout--com-conversa.crm-ficha-aberta { grid-template-columns: minmax(0, 1fr); }
+    .crm-divisor { display: none; }
+}

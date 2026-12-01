@@ -861,4 +861,137 @@
             alternarAtalhos();
         }
     });
+    // ── Largura das colunas (lista | conversa | ficha) ajustável ────────────────
+    // Divisores arrastáveis entre as colunas; setas do teclado também mudam (Shift = passo maior) e
+    // duplo clique ou Delete voltam ao padrão. As larguras ficam guardadas neste navegador.
+    (function () {
+        if (!layout || !window.getComputedStyle) return;
+        var MIN = { lista: 240, ficha: 240 }, MAX = { lista: 640, ficha: 720 }, CONVERSA_MIN = 360;
+        var CHAVE = { lista: 'crm:largura:lista', ficha: 'crm:largura:ficha' };
+        var celular = window.matchMedia('(max-width: 900px)');
+        var divisores = {};
+
+        function coluna(lado) { return layout.querySelector(lado === 'lista' ? '.crm-coluna-lista' : '.crm-coluna-ficha'); }
+        function visivel(el) { return !!(el && el.offsetWidth > 0); }
+        function vao() { return parseFloat(getComputedStyle(layout).columnGap) || 12; }
+
+        function limiteMaximo(lado) {
+            var outro = coluna(lado === 'lista' ? 'ficha' : 'lista');
+            var colunas = visivel(outro) ? 3 : 2;
+            var livre = layout.clientWidth - (colunas - 1) * vao() - (visivel(outro) ? outro.offsetWidth : 0) - CONVERSA_MIN;
+            return Math.max(MIN[lado], Math.min(MAX[lado], livre));
+        }
+
+        function aplicar(lado, largura, salvar) {
+            if (largura === null) {
+                layout.style.removeProperty('--crm-largura-' + lado);
+                if (salvar) guardar(CHAVE[lado], null);
+            } else {
+                largura = Math.round(Math.max(MIN[lado], Math.min(limiteMaximo(lado), largura)));
+                layout.style.setProperty('--crm-largura-' + lado, largura + 'px');
+                if (salvar) guardar(CHAVE[lado], String(largura));
+            }
+            posicionar();
+        }
+
+        function posicionar() {
+            ['lista', 'ficha'].forEach(function (lado) {
+                var d = divisores[lado], col = coluna(lado);
+                if (!d) return;
+                if (celular.matches || !visivel(col) || !visivel(layout.querySelector('.crm-coluna-conversa'))) { d.hidden = true; return; }
+                d.hidden = false;
+                var x = lado === 'lista' ? col.offsetLeft + col.offsetWidth + vao() / 2 : col.offsetLeft - vao() / 2;
+                d.style.left = x + 'px';
+                d.setAttribute('aria-valuenow', String(col.offsetWidth));
+                d.setAttribute('aria-valuemax', String(limiteMaximo(lado)));
+            });
+        }
+
+        function criar(lado) {
+            if (!coluna(lado)) return;
+            var d = document.createElement('div');
+            d.className = 'crm-divisor crm-divisor--' + lado;
+            d.setAttribute('role', 'separator');
+            d.setAttribute('aria-orientation', 'vertical');
+            d.setAttribute('aria-valuemin', String(MIN[lado]));
+            d.setAttribute('aria-label', lado === 'lista' ? 'Largura da lista de conversas' : 'Largura da ficha do cliente');
+            d.tabIndex = 0;
+            d.title = 'Arraste para aumentar ou diminuir · duplo clique volta ao tamanho padrão';
+            layout.appendChild(d);
+            divisores[lado] = d;
+
+            var inicioX = 0, inicioLargura = 0;
+            function mover(evento) {
+                var dx = evento.clientX - inicioX;
+                aplicar(lado, inicioLargura + (lado === 'lista' ? dx : -dx), false);
+            }
+            function soltar(evento) {
+                d.classList.remove('is-arrastando');
+                document.documentElement.classList.remove('crm-redimensionando');
+                d.removeEventListener('pointermove', mover);
+                d.removeEventListener('pointerup', soltar);
+                d.removeEventListener('pointercancel', soltar);
+                try { d.releasePointerCapture(evento.pointerId); } catch (e) { /* já solto */ }
+                guardar(CHAVE[lado], String(coluna(lado).offsetWidth));
+            }
+            d.addEventListener('pointerdown', function (evento) {
+                if (evento.button !== 0) return;
+                evento.preventDefault();
+                inicioX = evento.clientX;
+                inicioLargura = coluna(lado).offsetWidth;
+                d.classList.add('is-arrastando');
+                document.documentElement.classList.add('crm-redimensionando');
+                try { d.setPointerCapture(evento.pointerId); } catch (e) { /* navegador antigo */ }
+                d.addEventListener('pointermove', mover);
+                d.addEventListener('pointerup', soltar);
+                d.addEventListener('pointercancel', soltar);
+            });
+            d.addEventListener('dblclick', function () { aplicar(lado, null, true); });
+            d.addEventListener('keydown', function (evento) {
+                var passo = evento.shiftKey ? 60 : 20;
+                var sinal = lado === 'lista' ? 1 : -1;
+                if (evento.key === 'ArrowRight' || evento.key === 'ArrowLeft') {
+                    evento.preventDefault();
+                    var delta = (evento.key === 'ArrowRight' ? passo : -passo) * sinal;
+                    aplicar(lado, coluna(lado).offsetWidth + delta, true);
+                } else if (evento.key === 'Delete' || evento.key === 'Backspace') {
+                    evento.preventDefault();
+                    aplicar(lado, null, true);
+                }
+            });
+        }
+
+        criar('lista');
+        criar('ficha');
+        ['lista', 'ficha'].forEach(function (lado) {
+            var salvo = parseInt(lerGuardado(CHAVE[lado]) || '', 10);
+            if (salvo > 0 && coluna(lado)) layout.style.setProperty('--crm-largura-' + lado, Math.max(MIN[lado], Math.min(MAX[lado], salvo)) + 'px');
+        });
+        encaixar();
+
+        // Largura guardada num monitor grande pode não caber numa tela menor: encolhe as colunas
+        // ajustadas (sem salvar) até a conversa ter pelo menos CONVERSA_MIN.
+        function encaixar() {
+            if (!celular.matches) {
+                ['ficha', 'lista'].forEach(function (lado) {
+                    if (layout.style.getPropertyValue('--crm-largura-' + lado) && visivel(coluna(lado))) {
+                        var largura = coluna(lado).offsetWidth;
+                        if (largura > limiteMaximo(lado)) aplicar(lado, largura, false);
+                    }
+                });
+            }
+            posicionar();
+        }
+
+        // Reposiciona quando a janela muda, a ficha abre/fecha (classe do layout) ou o celular vira desktop.
+        var aguardando = false;
+        function agendar() {
+            if (aguardando) return;
+            aguardando = true;
+            window.requestAnimationFrame(function () { aguardando = false; encaixar(); });
+        }
+        window.addEventListener('resize', agendar);
+        if (window.ResizeObserver) new ResizeObserver(agendar).observe(layout);
+        if (window.MutationObserver) new MutationObserver(agendar).observe(layout, { attributes: true, attributeFilter: ['class'] });
+    })();
 })();

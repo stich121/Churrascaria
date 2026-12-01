@@ -705,3 +705,27 @@ simula "número sem WhatsApp" e "limite de envio"):
 - **Teste:** página de teste com o mesmo layout: em 2000px o conteúdo vai de 20px a 1980px; em 390px (celular) não há
   rolagem lateral.
 - **Para pôr no ar:** subir para a `public_html` o `style.css` e esses 6 arquivos `.php`.
+
+## 🛠️ Ajuste 01/12/2026: largura das colunas do CRM ajustável (arrastar)
+
+- **Pedido:** poder aumentar ou diminuir a área da ficha do cliente (coluna da direita) no CRM.
+- **Como usar:** entre as colunas **lista | conversa | ficha** há um divisor (um tracinho cinza que fica vermelho ao passar
+  o mouse). **Arraste** para aumentar ou diminuir a lista ou a ficha; a conversa ocupa o que sobrar.
+  - **Duplo clique** no divisor volta ao tamanho padrão (lista 340px, ficha 300px).
+  - Pelo teclado: Tab até o divisor, **setas ←/→** mudam 20px (com **Shift**, 60px) e **Delete** volta ao padrão.
+  - A largura fica **guardada no navegador** (localStorage `crm:largura:lista` e `crm:largura:ficha`), então continua igual
+    ao recarregar ou trocar de conversa. Cada computador/navegador tem a sua.
+- **Limites:** lista de 240 a 640px, ficha de 240 a 720px, e a conversa nunca fica com menos de 360px. Se uma largura
+  guardada num monitor grande não couber numa tela menor, as colunas encolhem sozinhas (sem apagar o que foi salvo).
+- **Telas médias (até 1200px):** o divisor da ficha só aparece quando a ficha é aberta pelo botão "Ficha".
+  **Celular (até 900px):** sem divisores, continua uma tela de cada vez.
+- **Arquivos:** `style.css` (colunas usam as variáveis `--crm-largura-lista` / `--crm-largura-ficha` e estilo do `.crm-divisor`)
+  e `crm.js` (cria os divisores, arraste com pointer events, teclado, limites e reposicionamento ao redimensionar a janela
+  ou abrir/fechar a ficha). Sem JavaScript, valem as larguras padrão.
+- **Cache:** `style.css?v=20261201-9` nas 6 páginas (`crm.php`, `crm-envios.php`, `crm-configuracoes.php`, `clientes.php`,
+  `dashboard.php`, `painel-reservas.php`) e `crm.js?v=20261201-2` no `crm.php`.
+- **Teste (página de teste com o mesmo layout e o `crm.js` de verdade):** em 1600px, arrastar a ficha 200px para a esquerda
+  a deixou com 500px; arrastar a lista até o fim parou em 640px; duplo clique voltou a 340px; setas e Shift+seta funcionaram;
+  as larguras voltaram depois de recarregar; em 1300px larguras grandes salvas encolheram mantendo a conversa com 360px;
+  em 1100px o divisor da ficha só aparece com a ficha aberta; em 390px não há divisores nem rolagem lateral. Sem erros no console.
+- **Para pôr no ar:** subir para a `public_html` o `style.css`, o `crm.js` e esses 6 arquivos `.php`.
