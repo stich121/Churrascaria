@@ -1696,6 +1696,19 @@ h1, h2, h3, h4 {
     white-space: nowrap;
 }
 
+/* O cabeçalho do painel é vermelho escuro: o contorno vermelho padrão some nele. */
+.btn-outline.btn-imprimir-reservas-dia {
+    color: #fff;
+    border-color: rgba(255, 255, 255, 0.6);
+    background-color: rgba(255, 255, 255, 0.08);
+}
+
+.btn-outline.btn-imprimir-reservas-dia:hover {
+    background-color: #fff;
+    border-color: #fff;
+    color: var(--primary-color);
+}
+
 /* ===== Cards de estatística ===== */
 .stat-cards-row {
     display: grid;
@@ -4112,6 +4125,7 @@ h1, h2, h3, h4 {
 .crm-container {
     width: 100%;
     margin: 0;
+    position: relative;
 }
 
 .crm-faixa {
@@ -4654,8 +4668,15 @@ h1, h2, h3, h4 {
     border-radius: 12px;
     box-shadow: var(--shadow-md);
     padding: 12px 16px;
-    margin: 0 0 10px;
+    margin: 0;
     font-size: 0.86rem;
+    /* Flutua sobre a tela: antes empurrava as colunas para baixo e o campo de mensagem saía da tela. */
+    position: absolute;
+    top: 44px;
+    right: 0;
+    z-index: 40;
+    width: min(820px, 100%);
+    border: 1px solid #eee3dc;
 }
 
 .crm-atalhos ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 4px 18px; }

@@ -409,7 +409,7 @@ function crmDinheiro(float $valor): string
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CRM: configurações - Churrascaria Pampulha</title>
-    <link rel="stylesheet" href="style.css?v=20261201-12">
+    <link rel="stylesheet" href="style.css?v=20261201-13">
     <?php include __DIR__ . '/pwa-head.php'; ?>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
@@ -581,7 +581,7 @@ function crmDinheiro(float $valor): string
                                 <?php foreach ([1, 2, 3, 4, 5, 6, 0] as $dia): ?>
                                     <tr>
                                         <td><?= e(mb_convert_case(CRM_DIAS_SEMANA[$dia], MB_CASE_TITLE, 'UTF-8')) ?></td>
-                                        <td><input type="checkbox" name="aberto[<?= $dia ?>]" value="1" aria-label="Abre na <?= e(CRM_DIAS_SEMANA[$dia]) ?>"<?= $horarios[$dia]['aberto'] ? ' checked' : '' ?>></td>
+                                        <td><input type="checkbox" name="aberto[<?= $dia ?>]" value="1" aria-label="Abre <?= in_array($dia, [0, 6], true) ? 'no' : 'na' ?> <?= e(CRM_DIAS_SEMANA[$dia]) ?>"<?= $horarios[$dia]['aberto'] ? ' checked' : '' ?>></td>
                                         <td><input type="time" name="de[<?= $dia ?>]" value="<?= e($horarios[$dia]['de']) ?>" aria-label="Abre às"></td>
                                         <td><input type="time" name="ate[<?= $dia ?>]" value="<?= e($horarios[$dia]['ate']) ?>" aria-label="Fecha às"></td>
                                     </tr>

@@ -877,7 +877,7 @@ $configJs = [
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title><?= $contadores['naoLidas'] > 0 ? '(' . $contadores['naoLidas'] . ') ' : '' ?>CRM - Churrascaria Pampulha</title>
-    <link rel="stylesheet" href="style.css?v=20261201-12">
+    <link rel="stylesheet" href="style.css?v=20261201-13">
     <?php include __DIR__ . '/pwa-head.php'; ?>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <?php // Emojis coloridos iguais em qualquer computador (o Windows não desenha bandeiras nem os emojis novos). ?>
@@ -1472,7 +1472,7 @@ $configJs = [
     <div class="crm-toasts" id="crm-toasts" aria-live="polite"></div>
 
     <script>window.CrmConfig = <?= json_encode($configJs, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;</script>
-    <script src="crm.js?v=20261201-3"></script>
+    <script src="crm.js?v=20261201-4"></script>
     <script src="crm-midia.js?v=20261201-3"></script>
     <script src="crm-emojis.js?v=20261201-1"></script>
     <?php renderizarControleSessao(); ?>

@@ -27,6 +27,10 @@ $itensMenu = [
 if (ehDesenvolvedorAutorizado()) {
     $aguardandoCrmMenu = 0;
     try {
+        // logs.php não abre o banco (precisa funcionar com ele fora do ar): aí o menu fica sem o número.
+        if (!isset($pdo) || !($pdo instanceof PDO)) {
+            throw new RuntimeException('Página sem conexão com o banco');
+        }
         $aguardandoCrmMenu = (int) $pdo->query(
             "SELECT COUNT(*) FROM crm_conversas WHERE estado = 'aberta' AND descadastrado = 0 AND ultima_msg_cliente_em IS NOT NULL
              AND (ultima_msg_equipe_em IS NULL OR ultima_msg_equipe_em < ultima_msg_cliente_em)"

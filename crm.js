@@ -826,6 +826,13 @@
 
     if (botaoAtalhos) botaoAtalhos.addEventListener('click', function () { alternarAtalhos(); });
 
+    // O painel flutua sobre a conversa: um clique fora dele fecha.
+    document.addEventListener('click', function (evento) {
+        if (!painelAtalhos || painelAtalhos.hidden) return;
+        if (painelAtalhos.contains(evento.target) || (botaoAtalhos && botaoAtalhos.contains(evento.target))) return;
+        alternarAtalhos(false);
+    });
+
     function irPara(direcao) {
         var itens = Array.prototype.slice.call(document.querySelectorAll('#crm-lista .crm-item'));
         if (!itens.length) return;

@@ -918,3 +918,46 @@ Pedido: receber e enviar todos os emojis que o WhatsApp, o Instagram e o Messeng
 - Só mudou o CSS (`.crm-ferramentas` em `style.css`). A versão do CSS passou para `20261201-12` em `crm.php`, `crm-envios.php`, `crm-configuracoes.php`, `clientes.php`, `dashboard.php` e `painel-reservas.php`, para o navegador não usar o CSS antigo guardado.
 - Teste: página de teste com o mesmo HTML do compositor e o `style.css` real; os quatro botões apareceram em 2×2 ao lado do campo.
 - Para subir à Hostinger: `style.css` e as seis páginas acima.
+
+## 🔎 Revisão em produção 01/12/2026: erros, navegação e melhorias do CRM
+
+Revisão feita no Chrome, logado como desenvolvedor no site em produção, passando por Dashboard, Reservas, Clientes, Mesas, Tipos de Reserva, Funcionários, Histórico, Logs e todas as telas do CRM (Conversas, Nova conversa, abas da lista, busca, emojis, figurinhas, respostas rápidas, atalhos, Envios com as quatro abas e Configurações). Nada foi enviado nem alterado em produção: só leitura e cliques que não gravam nada.
+
+Como foi checado:
+- **Logs > Erros** antes e depois da visita: nenhuma página gerou erro novo no servidor, só a própria tela de Logs (bug 2 abaixo).
+- **Console do Chrome (F12)** no CRM e no Dashboard: nenhum erro de JavaScript.
+
+### Bugs encontrados e corrigidos
+
+1. **Uma aba esquecida derrubava a sessão de quem estava trabalhando em outra aba.** Cada aba guardava a última atividade no `sessionStorage`, que é separado por aba. Uma aba parada há 1 hora chamava `logout.php` e encerrava a sessão inteira. Aconteceu durante a própria revisão.
+   - Correção em `sessao.js`: a última atividade agora fica no `localStorage`, que é dividido entre as abas. As abas se avisam pelo evento `storage` e, antes de sair, cada aba confere se houve atividade em outra.
+   - Teste com duas abas e tempo limite de 6 s: com atividade na aba B, a aba A não saiu. Com as duas paradas, as duas saíram no tempo certo.
+2. **Logs: aviso `Undefined variable $pdo` a cada visita.** O `logs.php` não abre o banco de propósito, mas o menu tentava contar as conversas do CRM. Correção: `menu-funcionario.php` só conta quando existe conexão.
+3. **Funcionários: excluir quem tem reservas dava erro fatal** (página em branco, `1451 foreign key` no log de 27/11). Agora aparece a mensagem: "não pode ser excluído porque tem reservas ou tipos de reserva no nome dele; use Desativar".
+4. **Funcionários: o Chrome preenchia o formulário "Cadastrar funcionário" com o usuário e a senha de quem estava logado.** Um clique em Cadastrar criaria um funcionário com a sua senha. Os campos agora usam `autocomplete="off"` (usuário) e `autocomplete="new-password"` (senha), no cadastro e na edição.
+5. **Reservas: o botão "Imprimir reservas do dia" quase não aparecia** (contorno vermelho sobre o cabeçalho vermelho escuro). Agora é branco translúcido e fica branco ao passar o mouse.
+6. **CRM: o painel de atalhos (⌨) empurrava a tela para baixo** e o campo de mensagem saía da tela. Agora flutua por cima e fecha com um clique fora.
+7. **CRM > Envios > Aniversariantes: a coluna "Última reserva" mostrava reservas futuras sem aviso.** Agora a data futura vem com o selo "marcada".
+8. **CRM > Configurações > Horário: o texto para leitores de tela dizia "Abre na sábado" e "Abre na domingo".** Corrigido para "no".
+9. **Páginas com CSS antigo:** Funcionários, Mesas, Tipos de Reserva, Histórico, Logs, Trocar senha e a tela de login pediam `style.css` de junho e novembro, e o navegador podia mostrar o visual antigo. Todas agora usam `style.css?v=20261201-13`.
+
+### Melhoria feita junto
+- **Erros de JavaScript agora chegam em Logs > Erros.** Antes eles só apareciam no console de quem usava, e o desenvolvedor nunca via. `logger.js` registra `error` e `unhandledrejection`, com no máximo 10 por página, junto com a página, o arquivo e a linha.
+
+### Observações que não são bugs de código
+- O log tinha muitos avisos `Undefined array key "ordenacao"` em `painel-reservas.php` (linha 252), de 26 e 27/11. A versão atual já trata isso e não houve aviso novo depois.
+- Os erros `1267 Illegal mix of collations` do CRM são de antes da correção de 01/12, já publicada.
+- Alguns clientes têm telefone antigo com 8 dígitos, como (31) 9760-2511. A Meta costuma aceitar o número sem o 9, mas, se algum envio falhar, o motivo aparece em Envios > Histórico.
+- Há cliente cadastrado com o telefone no lugar do nome, como "31 994504084".
+
+### Sugestões para o CRM (ainda não feitas)
+- **Respeitar a casa escolhida no topo** (Pampulha / Casarão / Todos). O painel do CRM soma as duas casas (11 reservas hoje) enquanto o Dashboard com "Pampulha" mostra 8. Envios também começa em "As duas casas". O mesmo vale para Mesas e Histórico.
+- **Trocar de aba (Aguardando, Abertas...) sem fechar a conversa aberta** e sem perder o texto da busca.
+- **Painel inicial do CRM:** usar o espaço vazio para listar as reservas de hoje e de amanhã sem confirmação, com o botão "Conversar".
+- **Respostas rápidas e etiquetas estão vazias.** Vale clicar em "Adicionar respostas sugeridas" e criar as etiquetas Evento, Orçamento e Reclamação.
+- **Campanha:** mostrar só os campos do público escolhido. Hoje Mês, Dias, De/Até e Dia aparecem todos juntos.
+- **Telefone de exemplo** nos formulários: trocar "(31) 98444-9047", que parece um número real, por "(31) 9XXXX-XXXX".
+- **Avisos com som** começam desligados: ligar no botão "Avisos" do CRM para ser avisado quando chegar mensagem.
+
+### Arquivos alterados
+`sessao.js`, `logger.js`, `auth.php` (versão dos dois scripts), `menu-funcionario.php`, `funcionarios.php`, `crm.js`, `crm.php` (versão do `crm.js`), `crm-envios.php`, `crm-configuracoes.php`, `style.css` e, só pela versão do CSS: `area-reservas.php`, `clientes.php`, `dashboard.php`, `painel-reservas.php`, `historico.php`, `logs.php`, `mesas.php`, `tipos-reserva.php` e `trocar-senha.php`. Não há mudança no banco.

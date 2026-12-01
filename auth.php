@@ -220,8 +220,8 @@ function renderizarControleSessao(): void
     ];
 
     echo '<script>window.AppSessaoConfig = ' . json_encode($config, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . ';</script>' . PHP_EOL;
-    echo '<script src="logger.js?v=20260629-1"></script>' . PHP_EOL;
-    echo '<script src="sessao.js?v=20260629-1"></script>' . PHP_EOL;
+    echo '<script src="logger.js?v=20261201-1"></script>' . PHP_EOL;
+    echo '<script src="sessao.js?v=20261201-1"></script>' . PHP_EOL;
 }
 
 function churrascariaReservaValida(?string $churrascaria): bool

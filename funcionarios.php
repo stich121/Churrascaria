@@ -109,13 +109,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $erro = 'Você não pode excluir a própria conta.';
         } else {
             $funcionarioAntes = historicoBuscarRegistro($pdo, 'funcionario', $idAlvo);
-            $pdo->prepare('DELETE FROM funcionarios WHERE id = ?')->execute([$idAlvo]);
-            if ($funcionarioAntes !== null) {
-                registrarHistorico($pdo, 'funcionario', $idAlvo, 'excluiu', historicoDescrever('funcionario', $funcionarioAntes), $funcionarioAntes, null);
+            try {
+                $pdo->prepare('DELETE FROM funcionarios WHERE id = ?')->execute([$idAlvo]);
+                $excluiu = true;
+            } catch (PDOException $e) {
+                // 23000: o funcionário cadastrou reservas ou tipos de reserva (chave estrangeira). Antes isso
+                // virava erro fatal e página em branco; agora explica e sugere desativar.
+                if ($e->getCode() !== '23000') {
+                    throw $e;
+                }
+                $excluiu = false;
+                $erro = 'Este funcionário não pode ser excluído porque tem reservas ou tipos de reserva cadastrados no nome dele (o histórico perderia quem fez). Use o botão Desativar para tirar o acesso.';
             }
-            Logger::audit('funcionario_excluido', ['funcionario_id' => $idAlvo]);
-            header('Location: funcionarios.php');
-            exit;
+            if ($excluiu) {
+                if ($funcionarioAntes !== null) {
+                    registrarHistorico($pdo, 'funcionario', $idAlvo, 'excluiu', historicoDescrever('funcionario', $funcionarioAntes), $funcionarioAntes, null);
+                }
+                Logger::audit('funcionario_excluido', ['funcionario_id' => $idAlvo]);
+                header('Location: funcionarios.php');
+                exit;
+            }
         }
     }
 
@@ -161,7 +174,7 @@ $totalInativos = $totalFuncionarios - $totalAtivos;
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Funcionários - Churrascaria Pampulha</title>
-    <link rel="stylesheet" href="style.css?v=20261127-3">
+    <link rel="stylesheet" href="style.css?v=20261201-13">
     <?php include __DIR__ . '/pwa-head.php'; ?>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
@@ -213,11 +226,11 @@ $totalInativos = $totalFuncionarios - $totalAtivos;
                         </label>
                         <label class="reserva-form-label">
                             <span><i class="fa-solid fa-user"></i>Usuário de acesso</span>
-                            <input type="text" name="usuario" placeholder="Usuário de acesso" required>
+                            <input type="text" name="usuario" placeholder="Usuário de acesso" required autocomplete="off">
                         </label>
                         <label class="reserva-form-label">
                             <span><i class="fa-solid fa-lock"></i>Senha</span>
-                            <input type="password" name="senha" placeholder="Senha (mín. 6 caracteres)" minlength="6" required>
+                            <input type="password" name="senha" placeholder="Senha (mín. 6 caracteres)" minlength="6" required autocomplete="new-password">
                         </label>
                         <label class="reserva-form-label">
                             <span><i class="fa-solid fa-layer-group"></i>Nível de acesso</span>
@@ -327,7 +340,7 @@ $totalInativos = $totalFuncionarios - $totalAtivos;
                         </label>
                         <label class="reserva-form-label">
                             <span><i class="fa-solid fa-user"></i>Usuário de acesso</span>
-                            <input type="text" name="usuario" id="editar_funcionario_usuario" required>
+                            <input type="text" name="usuario" id="editar_funcionario_usuario" required autocomplete="off">
                         </label>
                         <label class="reserva-form-label">
                             <span><i class="fa-solid fa-layer-group"></i>Nível de acesso</span>
@@ -339,7 +352,7 @@ $totalInativos = $totalFuncionarios - $totalAtivos;
                         </label>
                         <label class="reserva-form-label">
                             <span><i class="fa-solid fa-lock"></i>Nova senha</span>
-                            <input type="password" name="senha" id="editar_funcionario_senha" placeholder="Deixe em branco para não alterar" minlength="6">
+                            <input type="password" name="senha" id="editar_funcionario_senha" placeholder="Deixe em branco para não alterar" minlength="6" autocomplete="new-password">
                         </label>
                     </div>
                     <div class="modal-actions">

@@ -328,7 +328,7 @@ function crmDinheiroEnvio(float $valor): string
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CRM: envios - Churrascaria Pampulha</title>
-    <link rel="stylesheet" href="style.css?v=20261201-12">
+    <link rel="stylesheet" href="style.css?v=20261201-13">
     <?php include __DIR__ . '/pwa-head.php'; ?>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
@@ -560,7 +560,7 @@ function crmDinheiroEnvio(float $valor): string
                                                         <td><?= isset($destino['aniversario']['idade']) ? (int) $destino['aniversario']['idade'] . ' anos' : '---' ?></td>
                                                         <td><?= e($destino['telefone']) ?></td>
                                                         <td><?= e((string) ($destino['cliente']['churrascaria'] ?? '---')) ?></td>
-                                                        <td><?= !empty($destino['ultima_reserva']) ? e(date('d/m/Y', strtotime($destino['ultima_reserva']))) : 'nunca' ?></td>
+                                                        <td><?php if (!empty($destino['ultima_reserva'])): ?><?= e(date('d/m/Y', strtotime($destino['ultima_reserva']))) ?><?php if ($destino['ultima_reserva'] > date('Y-m-d')): ?> <span class="crm-selo crm-selo--verde" title="Reserva marcada para depois de hoje">marcada</span><?php endif; ?><?php else: ?>nunca<?php endif; ?></td>
                                                     <?php else: ?>
                                                         <td><?= e($destino['nome']) ?></td>
                                                         <td><?= e($destino['telefone']) ?></td>

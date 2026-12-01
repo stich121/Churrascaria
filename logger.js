@@ -47,6 +47,36 @@
         }
     }
 
+    // Erros de JavaScript que ninguém tratou também vão para Logs > Erros (antes só ficavam no
+    // console do navegador de quem usava, e o desenvolvedor nunca via). No máximo 10 por página.
+    var errosEnviados = 0;
+    function registrarErroGlobal(mensagem, contexto) {
+        if (errosEnviados >= 10) {
+            return;
+        }
+        errosEnviados++;
+        enviarParaServidor('error', String(mensagem || 'Erro de JavaScript').slice(0, 300), sanitize(contexto));
+    }
+
+    window.addEventListener('error', function (evento) {
+        if (!evento || !evento.message) {
+            return; // recurso que não carregou (imagem, script): sem mensagem útil
+        }
+        registrarErroGlobal(evento.message, {
+            pagina: window.location.pathname,
+            arquivo: evento.filename || '',
+            linha: evento.lineno || 0,
+            coluna: evento.colno || 0
+        });
+    });
+
+    window.addEventListener('unhandledrejection', function (evento) {
+        var motivo = evento && evento.reason;
+        registrarErroGlobal('Promise sem tratamento: ' + (motivo && motivo.message ? motivo.message : String(motivo)), {
+            pagina: window.location.pathname
+        });
+    });
+
     window.AppLogger = {
         debug: function (message, context) { log('debug', message, context); },
         info: function (message, context) { log('info', message, context); },

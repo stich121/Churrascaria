@@ -12,14 +12,18 @@
     var lastPing = serverLastActivity;
     var logoutTimer = null;
 
-    try {
-        storedLastActivity = Number(sessionStorage.getItem(storageKey)) || 0;
-    } catch (e) {
-        storedLastActivity = 0;
-        if (window.AppLogger) {
-            window.AppLogger.warn('Falha ao ler sessionStorage de atividade', { erro: String(e) });
+    // localStorage (e não sessionStorage): todas as abas do sistema dividem a mesma última atividade.
+    // Com sessionStorage cada aba tinha o seu relógio, e uma aba esquecida aberta encerrava a sessão
+    // de quem estava trabalhando em outra aba.
+    function lerAtividadeGuardada() {
+        try {
+            return Number(localStorage.getItem(storageKey)) || 0;
+        } catch (e) {
+            return 0;
         }
     }
+
+    storedLastActivity = lerAtividadeGuardada();
 
     if (storedLastActivity > serverLastActivity && storedLastActivity <= now) {
         lastActivity = storedLastActivity;
@@ -27,15 +31,32 @@
 
     function salvarUltimaAtividade() {
         try {
-            sessionStorage.setItem(storageKey, String(lastActivity));
+            if (lastActivity > lerAtividadeGuardada()) {
+                localStorage.setItem(storageKey, String(lastActivity));
+            }
         } catch (e) {
             if (window.AppLogger) {
-                window.AppLogger.warn('Falha ao salvar ultima atividade no sessionStorage', { erro: String(e) });
+                window.AppLogger.warn('Falha ao salvar ultima atividade no localStorage', { erro: String(e) });
             }
         }
     }
 
+    /** Traz a atividade mais recente de outra aba, se houver. Devolve true se mudou. */
+    function sincronizarComOutrasAbas() {
+        var guardada = lerAtividadeGuardada();
+        if (guardada > lastActivity && guardada <= Date.now() + 5000) {
+            lastActivity = guardada;
+            return true;
+        }
+        return false;
+    }
+
     function desconectarPorInatividade() {
+        // Antes de sair, confere se o usuário mexeu em outra aba nesse meio-tempo.
+        if (sincronizarComOutrasAbas()) {
+            agendarDesconexao();
+            return;
+        }
         window.location.href = logoutUrl;
     }
 
@@ -96,6 +117,11 @@
     });
 
     window.addEventListener('focus', registrarAtividade);
+    window.addEventListener('storage', function (evento) {
+        if (evento.key === storageKey && sincronizarComOutrasAbas()) {
+            agendarDesconexao();
+        }
+    });
     document.addEventListener('visibilitychange', function () {
         if (!document.hidden) {
             registrarAtividade();
