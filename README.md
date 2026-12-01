@@ -692,3 +692,16 @@ simula "número sem WhatsApp" e "limite de envio"):
   `clientes.php`, `dashboard.php` e `painel-reservas.php`, para o navegador baixar o CSS novo.
 - **Teste:** conferido no navegador numa tela de 2000px: colunas encostam nas bordas e todas as abas aparecem.
 - **Para pôr no ar:** subir para a `public_html` o `style.css` e esses 6 arquivos `.php`.
+
+## 🛠️ Ajuste 01/12/2026: Envios e Configurações do CRM em largura total
+
+- **Sintoma:** as telas **CRM: Envios** (`crm-envios.php`) e **CRM: Configurações** (`crm-configuracoes.php`) ficavam
+  presas no limite de 1200px do `.container` do site, centralizadas e com faixas vazias dos lados.
+- **Correção (`style.css`):** nova regra `.container.crm-config { max-width: none; width: 100%; padding: 0; }`. As duas
+  telas usam `container crm-config`, então passam a ocupar a largura toda (fica só o respiro de 20px do `.painel-reservas`).
+  O `.container` das outras páginas do site não muda.
+- **Cache:** a versão do CSS subiu para `style.css?v=20261201-8` nas mesmas 6 páginas (`crm.php`, `crm-envios.php`,
+  `crm-configuracoes.php`, `clientes.php`, `dashboard.php`, `painel-reservas.php`).
+- **Teste:** página de teste com o mesmo layout: em 2000px o conteúdo vai de 20px a 1980px; em 390px (celular) não há
+  rolagem lateral.
+- **Para pôr no ar:** subir para a `public_html` o `style.css` e esses 6 arquivos `.php`.

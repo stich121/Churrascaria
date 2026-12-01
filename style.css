@@ -4502,6 +4502,9 @@ h1, h2, h3, h4 {
     text-decoration: underline;
 }
 
+/* Envios e Configurações do CRM ocupam a largura toda da tela (sem o limite de 1200px do .container) */
+.container.crm-config { max-width: none; width: 100%; padding: 0; }
+
 /* Configurações */
 .crm-config .reserva-form-card { padding: 1.5rem 1.6rem; margin-bottom: 1.5rem; }
 .crm-config h4 { font-size: 1rem; color: var(--secondary-color); margin: 1.2rem 0 0.5rem; display: flex; align-items: center; gap: 0.4rem; }
