@@ -5405,13 +5405,20 @@ button.crm-reacao { cursor: pointer; border-radius: 50%; }
 button.crm-reacao:hover,
 button.crm-reacao:focus-visible { background: #fde6dc; }
 
-/* Rostinho ao lado do balão: abre a barra de reações */
-.crm-reagir {
+/* Botões ao lado do balão: responder citando e reagir (o rostinho abre a barra de reações) */
+.crm-msg-acoes {
     position: absolute;
     top: 50%;
+    transform: translateY(-50%);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+.crm-msg--entrada .crm-msg-acoes { right: -38px; }
+.crm-msg--saida .crm-msg-acoes { left: -38px; }
+.crm-msg-acao {
     width: 30px;
     height: 30px;
-    margin-top: -15px;
     display: grid;
     place-items: center;
     border: none;
@@ -5423,13 +5430,14 @@ button.crm-reacao:focus-visible { background: #fde6dc; }
     opacity: 0;
     transition: opacity 0.12s;
 }
-.crm-msg--entrada .crm-reagir { right: -38px; }
-.crm-msg--saida .crm-reagir { left: -38px; }
-.crm-msg:hover .crm-reagir,
-.crm-reagir:focus-visible { opacity: 1; }
-.crm-reagir:hover { color: var(--secondary-color); }
+.crm-msg:hover .crm-msg-acao,
+.crm-msg-acao:focus-visible { opacity: 1; }
+.crm-msg-acao:hover { color: var(--secondary-color); }
 .crm-msg--reagindo { opacity: 0.7; }
-@media (hover: none) { .crm-reagir { opacity: 0.55; } }
+/* Toque: só o rostinho aparece clarinho; responder é arrastando o balão para a direita (ou tocando no botão). */
+@media (hover: none) {
+    .crm-msg-acao { opacity: 0.55; }
+}
 
 /* Barra rápida de reação e lista de sugestões do ":nome" */
 .crm-reacao-barra[hidden],
@@ -5667,4 +5675,144 @@ button.crm-reacao:focus-visible { background: #fde6dc; }
 .crm-salvar-aviso[hidden] { display: none; }
 @media (max-width: 768px) {
     .crm-ajustes-com-abas .crm-sumario--abas { border-radius: 14px; }
+}
+
+/* ── Responder citando uma mensagem ─────────────────────────────────────────── */
+.crm-citacao {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+    width: 100%;
+    min-width: 160px;
+    margin: 2px 0 5px;
+    padding: 5px 8px;
+    border: none;
+    border-left: 4px solid #2e7d4f;
+    border-radius: 7px;
+    background: rgba(0, 0, 0, 0.05);
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+.crm-citacao--equipe { border-left-color: var(--primary-color); }
+.crm-citacao:hover { background: rgba(0, 0, 0, 0.08); }
+.crm-citacao strong { font-size: 0.75rem; color: #2e7d4f; }
+.crm-citacao--equipe strong { color: var(--primary-color); }
+.crm-citacao span {
+    font-size: 0.8rem;
+    color: #5b5048;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+}
+.crm-msg--figurinha .crm-citacao { background: #fff; }
+
+.crm-msg--destaque { animation: crm-destaque 1.6s ease-out; }
+@keyframes crm-destaque {
+    0%, 35% { box-shadow: 0 0 0 4px rgba(196, 30, 58, 0.35); }
+    100% { box-shadow: 0 1px 1px rgba(0, 0, 0, 0.08); }
+}
+@media (prefers-reduced-motion: reduce) {
+    .crm-msg--destaque { animation: none; outline: 3px solid rgba(196, 30, 58, 0.45); }
+}
+.crm-msg { transition: transform 0.15s ease-out; }
+.crm-msg--puxando::before {
+    content: "\21A9";
+    position: absolute;
+    left: -30px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--secondary-color);
+    font-weight: 700;
+}
+
+/* Barra "respondendo a..." em cima do campo de mensagem */
+.crm-citando {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 6px 6px 10px;
+    border-left: 4px solid var(--primary-color);
+    border-radius: 8px;
+    background: #f6efeb;
+}
+.crm-citando[hidden] { display: none; }
+.crm-citando > i { color: var(--primary-color); }
+.crm-citando-texto { display: flex; flex-direction: column; min-width: 0; flex: 1; font-size: 0.82rem; }
+.crm-citando-texto strong { font-size: 0.76rem; color: var(--primary-color); }
+.crm-citando-texto span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #5b5048; }
+
+/* ── Transferir a conversa ──────────────────────────────────────────────────── */
+.crm-transferir { position: relative; }
+.crm-transferir > summary { list-style: none; cursor: pointer; }
+.crm-transferir > summary::-webkit-details-marker { display: none; }
+.crm-transferir[open] > summary { background: var(--primary-color); border-color: var(--primary-color); color: #fff; }
+.crm-transferir-painel {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 6px);
+    z-index: 30;
+    width: min(320px, calc(100vw - 24px));
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px;
+    background: #fff;
+    border: 1px solid #eadfd8;
+    border-radius: 12px;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.18);
+}
+.crm-transferir-titulo { margin: 0; font-weight: 700; color: var(--secondary-color); display: flex; gap: 0.4rem; align-items: center; }
+.crm-transferir-painel .crm-ajuda { margin: 0; font-size: 0.8rem; }
+.crm-transferir-painel .crm-campo .crm-ajuda { font-weight: 400; display: inline; }
+.crm-transferir-botoes { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* Aparelhos com aviso ligado (Ajustes do CRM) */
+.crm-aparelhos { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.crm-aparelhos li { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 10px; border: 1px solid #eee; border-radius: 10px; font-size: 0.86rem; }
+.crm-aparelhos li > span { flex: 1; min-width: 180px; }
+.crm-aparelhos small { color: var(--text-light); display: block; }
+
+/* ── Celular (PWA): conversa em tela cheia, como no WhatsApp ───────────────────
+   Com uma conversa (ou a Nova conversa) aberta, o CRM cobre o topo do site; a seta volta para a lista.
+   Os painéis que ficam no <body> (emojis, reações, visor de foto) sobem junto para ficar por cima.
+   env(safe-area-*): barra de status e cantos arredondados do iPhone com o app instalado. */
+@media (max-width: 900px) {
+    .crm-pagina {
+        padding-left: max(8px, env(safe-area-inset-left));
+        padding-right: max(8px, env(safe-area-inset-right));
+    }
+    .crm-layout.crm-layout--com-conversa,
+    .crm-layout.crm-layout--nova,
+    .crm-layout--com-conversa.crm-ficha-aberta {
+        position: fixed;
+        inset: 0;
+        z-index: 1050;
+        height: 100vh !important; /* vence as regras :has(.crm-faixa) que descontam o aviso do topo */
+        height: 100dvh !important;
+        min-height: 0;
+        margin: 0;
+        padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+        gap: 0;
+        background: #fff;
+    }
+    .crm-layout--com-conversa .crm-coluna,
+    .crm-layout--nova .crm-coluna { border-radius: 0; box-shadow: none; border: 0; }
+    .crm-layout--com-conversa .crm-compositor { padding-bottom: max(10px, env(safe-area-inset-bottom)); }
+    .crm-layout--com-conversa .crm-coluna-ficha { padding-bottom: env(safe-area-inset-bottom); }
+    .crm-reacao-barra,
+    .crm-emojis,
+    .crm-emoji-sugestoes { z-index: 1100; }
+    .crm-visor { z-index: 1150; }
+    .crm-transferir-painel { position: fixed; top: auto; left: 12px; right: 12px; width: auto; }
+}
+/* Toque: botões ao lado do balão e da caixa de mensagem um pouco maiores (dedo). */
+@media (hover: none) {
+    .crm-msg-acao { width: 34px; height: 34px; }
+    .crm-msg--entrada .crm-msg-acoes { right: -40px; }
+    .crm-msg--saida .crm-msg-acoes { left: -40px; }
 }

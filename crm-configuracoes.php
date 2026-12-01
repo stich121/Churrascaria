@@ -403,7 +403,7 @@ $avisosTecnicos = crmVerAvisosTecnicos();
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Ajustes do CRM - Churrascaria Pampulha</title>
-    <link rel="stylesheet" href="style.css?v=20261201-15">
+    <link rel="stylesheet" href="style.css?v=20261201-16">
     <?php include __DIR__ . '/pwa-head.php'; ?>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
@@ -425,7 +425,7 @@ $avisosTecnicos = crmVerAvisosTecnicos();
             <?php // Abas: o script no fim da página mostra uma seção por vez (pelo #endereço). Sem JavaScript, aparece tudo. ?>
             <nav class="crm-sumario crm-sumario--abas" aria-label="Seções dos ajustes" id="crm-ajustes-abas">
                 <?php foreach ([
-                    'conexao' => ['fa-plug', 'Conexão'], 'automacoes' => ['fa-robot', 'Automações'], 'modelos' => ['fa-file-lines', 'Modelos'],
+                    'conexao' => ['fa-plug', 'Conexão'], 'automacoes' => ['fa-robot', 'Automações'], 'avisos' => ['fa-bell', 'Avisos'], 'modelos' => ['fa-file-lines', 'Modelos'],
                     'custo' => ['fa-sack-dollar', 'Custo'], 'etiquetas' => ['fa-tags', 'Etiquetas'], 'respostas' => ['fa-bolt', 'Respostas rápidas'],
                     'simulador' => ['fa-flask', 'Simulador'],
                 ] as $ancoraAba => [$iconeAba, $rotuloAba]): ?>
@@ -610,6 +610,34 @@ $avisosTecnicos = crmVerAvisosTecnicos();
                     <input type="hidden" name="acao" value="rodar_automacoes">
                     <button type="submit" class="btn btn-outline btn-sm"><i class="fa-solid fa-play"></i>Rodar automações agora</button>
                 </form>
+            </div>
+
+            <div class="reserva-form-card" id="avisos">
+                <div class="card-header-bar"><i class="fa-solid fa-bell"></i><h3>Avisos com o CRM fechado</h3></div>
+                <p class="crm-ajuda">Mensagem nova e conversa transferida para você aparecem como notificação no celular ou no computador, mesmo com o CRM fechado. Quem recebe: o responsável pela conversa; sem responsável, todos que ligaram o aviso.</p>
+                <ul class="crm-ajuda">
+                    <li><strong>Computador e Android:</strong> abra o CRM, clique no sino <i class="fa-regular fa-bell"></i> no topo da lista de conversas e permita as notificações.</li>
+                    <li><strong>iPhone (iOS 16.4 ou mais novo):</strong> no Safari, toque em Compartilhar &gt; <em>Adicionar à Tela de Início</em>, abra o sistema pelo ícone, entre no CRM e toque no sino. Pelo Safari comum o iPhone não deixa.</li>
+                    <li>O texto do aviso vai cifrado: o serviço de avisos do Google/Apple não consegue ler.</li>
+                </ul>
+                <?php $aparelhosPush = crmPushInscricoesDe($pdo, (int) $_SESSION['funcionario_id']); ?>
+                <h4>Seus aparelhos com aviso ligado</h4>
+                <?php if ($aparelhosPush === []): ?>
+                    <p class="crm-ajuda" id="crm-aparelhos-vazio">Nenhum ainda.</p>
+                <?php else: ?>
+                    <ul class="crm-aparelhos">
+                        <?php foreach ($aparelhosPush as $aparelho): ?>
+                            <li>
+                                <i class="fa-solid <?= preg_match('/Android|iPhone|iPad/', (string) $aparelho['navegador']) ? 'fa-mobile-screen' : 'fa-desktop' ?>" aria-hidden="true"></i>
+                                <span><?= e($aparelho['navegador'] ?: 'Navegador') ?>
+                                    <small>Ligado em <?= e(crmFormatarDataHora($aparelho['criado_em'])) ?> · último aviso: <?= $aparelho['ultimo_envio_em'] ? e(crmFormatarDataHora($aparelho['ultimo_envio_em'])) : 'nenhum ainda' ?><?= (int) $aparelho['falhas'] > 0 ? ' · ' . (int) $aparelho['falhas'] . ' falha(s) seguidas' : '' ?></small></span>
+                                <button type="button" class="btn btn-outline btn-sm" data-remover-aparelho="<?= (int) $aparelho['id'] ?>"><i class="fa-solid fa-trash-can"></i>Remover</button>
+                            </li>
+                        <?php endforeach; ?>
+                    </ul>
+                <?php endif; ?>
+                <button type="button" class="btn btn-outline btn-sm" id="crm-testar-aviso"><i class="fa-solid fa-paper-plane"></i>Enviar aviso de teste</button>
+                <p class="crm-ajuda" id="crm-resultado-aviso" role="status" aria-live="polite"></p>
             </div>
 
             <div class="reserva-form-card" id="modelos">
@@ -818,6 +846,37 @@ $avisosTecnicos = crmVerAvisosTecnicos();
                 texto.required = evento.target.value === 'fixo';
             }
         });
+        // Avisos com o CRM fechado: teste e remoção de aparelho (crm-push.php).
+        function postarAviso(dados) {
+            var corpo = new FormData();
+            Object.keys(dados).forEach(function (chave) { corpo.append(chave, dados[chave]); });
+            corpo.append('csrf_token', <?= json_encode(csrfToken()) ?>);
+            return fetch('crm-push.php', { method: 'POST', body: corpo, credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+                .then(function (resposta) { return resposta.json(); })
+                .catch(function () { return { ok: false, mensagem: 'Não foi possível falar com o servidor.' }; });
+        }
+        var botaoTeste = document.getElementById('crm-testar-aviso');
+        var resultadoAviso = document.getElementById('crm-resultado-aviso');
+        if (botaoTeste) {
+            botaoTeste.addEventListener('click', function () {
+                botaoTeste.disabled = true;
+                resultadoAviso.textContent = 'Enviando…';
+                postarAviso({ acao: 'testar' }).then(function (resposta) {
+                    botaoTeste.disabled = false;
+                    resultadoAviso.textContent = resposta.mensagem || (resposta.ok ? 'Enviado.' : 'Não foi.');
+                });
+            });
+        }
+        document.addEventListener('click', function (evento) {
+            var remover = evento.target.closest('[data-remover-aparelho]');
+            if (!remover || !confirm('Parar de mandar avisos para este aparelho?')) return;
+            remover.disabled = true;
+            postarAviso({ acao: 'remover', id: remover.getAttribute('data-remover-aparelho') }).then(function (resposta) {
+                if (resposta.ok) remover.closest('li').remove();
+                else remover.disabled = false;
+            });
+        });
+
         // Abas dos ajustes: uma seção por vez, escolhida pelo #endereço (os avisos depois de salvar já voltam
         // com o # da seção). Um # de dentro de uma seção (ex.: #modelo-12) abre a aba dela e rola até ele.
         var abas = Array.prototype.slice.call(document.querySelectorAll('[data-aba-ajuste]'));

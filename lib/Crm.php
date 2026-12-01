@@ -19,6 +19,7 @@ require_once __DIR__ . '/CrmAutomacao.php';
 require_once __DIR__ . '/CrmEnvios.php';
 require_once __DIR__ . '/CrmMidia.php';
 require_once __DIR__ . '/CrmRelatorios.php';
+require_once __DIR__ . '/CrmPush.php';
 
 const CRM_FUSO = 'America/Sao_Paulo';
 const CRM_JANELA_SEGUNDOS = 86400;          // 24 horas
@@ -26,7 +27,7 @@ const CRM_HUMAN_AGENT_SEGUNDOS = 604800;    // 7 dias
 const CRM_LIMITE_TEXTO_WHATSAPP = 4096;
 const CRM_LIMITE_TEXTO_PAGINA = 2000;
 const CRM_LIMITE_CORPO_WEBHOOK = 2097152;   // 2 MB
-const CRM_VERSAO_BANCO = 5;                // suba ao mudar tabelas: crmGarantirTabelas() atualiza sozinho
+const CRM_VERSAO_BANCO = 6;                // suba ao mudar tabelas: crmGarantirTabelas() atualiza sozinho
 const CRM_AUTOR_AUTOMATICO = 'CRM (automático)';
 
 // Respostas rápidas e etiquetas sugeridas: entram sozinhas uma vez (versão 4 do banco) se as tabelas
@@ -605,6 +606,24 @@ function crmCriarTabelas(PDO $pdo): void
         CONSTRAINT fk_crm_atividade_conversa FOREIGN KEY (conversa_id) REFERENCES crm_conversas(id) ON DELETE CASCADE
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 
+    // Versão 6 (01/12/2026): resposta citando uma mensagem e avisos com o CRM fechado (Web Push).
+    crmGarantirColuna($pdo, 'crm_mensagens', 'resposta_a_id', 'INT UNSIGNED NULL');
+    $pdo->exec("CREATE TABLE IF NOT EXISTS crm_push (
+        id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        funcionario_id INT UNSIGNED NOT NULL,
+        endpoint TEXT NOT NULL,
+        endpoint_hash CHAR(64) NOT NULL,
+        p256dh VARCHAR(120) NOT NULL,
+        auth VARCHAR(60) NOT NULL,
+        navegador VARCHAR(120) NOT NULL DEFAULT '',
+        falhas TINYINT UNSIGNED NOT NULL DEFAULT 0,
+        ultimo_envio_em DATETIME NULL,
+        criado_em DATETIME NOT NULL,
+        atualizado_em DATETIME NOT NULL,
+        UNIQUE KEY uq_crm_push_endpoint (endpoint_hash),
+        KEY idx_crm_push_funcionario (funcionario_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
     // Conversas da versão 1: a última resposta da equipe sai das mensagens já gravadas.
     $pdo->exec(
         "UPDATE crm_conversas c SET ultima_msg_equipe_em = (
@@ -802,8 +821,8 @@ function crmInserirMensagem(PDO $pdo, array $conversa, array $dados): int
     $pdo->prepare(
         'INSERT INTO crm_mensagens (conversa_id, direcao, tipo, corpo, meta_id, meta_id_hash, status, erro, midia_tipo, midia_id,
             midia_url, midia_mime, midia_nome, template_nome, template_categoria, botoes, cobravel, human_agent, fora_do_sistema,
-            automatica, reserva_id, autor_id, autor_nome, criado_em, atualizado_em)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            automatica, reserva_id, resposta_a_id, autor_id, autor_nome, criado_em, atualizado_em)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
     )->execute([
         $conversa['id'],
         $dados['direcao'],
@@ -826,6 +845,7 @@ function crmInserirMensagem(PDO $pdo, array $conversa, array $dados): int
         !empty($dados['fora_do_sistema']) ? 1 : 0,
         !empty($dados['automatica']) ? 1 : 0,
         !empty($dados['reserva_id']) ? (int) $dados['reserva_id'] : null,
+        !empty($dados['resposta_a_id']) ? (int) $dados['resposta_a_id'] : null,
         $dados['autor_id'] ?? null,
         $dados['autor_nome'] ?? null,
         $agora,
@@ -846,6 +866,7 @@ function crmInserirMensagem(PDO $pdo, array $conversa, array $dados): int
                 estado = 'aberta'
              WHERE id = ?"
         )->execute([$agora, $previa, $agora, $conversa['id']]);
+        crmPushMensagemNova($pdo, $conversa, ['criado_em' => $agora] + $dados);
     } elseif (empty($dados['automatica']) && ($dados['status'] ?? '') !== 'falhou') {
         // Resposta de uma pessoa (pelo CRM ou pelo celular/caixa da Meta): o cliente deixa de estar "aguardando".
         $pdo->prepare(
@@ -881,6 +902,43 @@ function crmPreviaMensagem(array $dados): string
 function crmMensagemSistema(PDO $pdo, array $conversa, string $texto): void
 {
     crmInserirMensagem($pdo, $conversa, ['direcao' => 'interna', 'tipo' => 'sistema', 'corpo' => $texto]);
+}
+
+// ── Resposta citando uma mensagem ───────────────────────────────────────────────
+
+/** Id local da mensagem que tem este id da Meta (para ligar a resposta do cliente à mensagem citada). */
+function crmIdPorMetaId(PDO $pdo, string $canal, string $metaId): ?int
+{
+    if ($metaId === '') {
+        return null;
+    }
+    $stmt = $pdo->prepare('SELECT id FROM crm_mensagens WHERE meta_id_hash = ?');
+    $stmt->execute([crmHashMetaId($canal, $metaId)]);
+    $id = $stmt->fetchColumn();
+
+    return $id === false ? null : (int) $id;
+}
+
+/**
+ * A mensagem que a equipe quer citar: precisa ser da mesma conversa e não pode ser nota nem aviso do sistema.
+ * Devolve ['id' => int, 'meta_id' => ?string] (meta_id null: a citação fica só no CRM, a Meta não recebe).
+ */
+function crmMensagemCitada(PDO $pdo, array $conversa, int $mensagemId): ?array
+{
+    if ($mensagemId <= 0) {
+        return null;
+    }
+    $stmt = $pdo->prepare("SELECT id, meta_id, status FROM crm_mensagens WHERE id = ? AND conversa_id = ? AND tipo NOT IN ('nota', 'sistema')");
+    $stmt->execute([$mensagemId, (int) $conversa['id']]);
+    $linha = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$linha) {
+        return null;
+    }
+    // Várias fotos de uma vez no Messenger/Instagram ganham "#2", "#3" no CRM; para a Meta vale o mid original.
+    $metaId = (string) ($linha['meta_id'] ?? '');
+    $metaId = $metaId !== '' && !in_array($linha['status'], ['falhou', 'simulada'], true) ? explode('#', $metaId)[0] : '';
+
+    return ['id' => (int) $linha['id'], 'meta_id' => $metaId !== '' ? $metaId : null];
 }
 
 // ── Janela de resposta ──────────────────────────────────────────────────────────
@@ -950,10 +1008,11 @@ function crmEnviarTexto(PDO $pdo, array $conversa, string $texto, array $autor, 
         return ['ok' => false, 'erro' => 'Mensagem automática só sai dentro das 24 horas.', 'mensagem_id' => null, 'codigo' => null];
     }
 
+    $citada = crmMensagemCitada($pdo, $conversa, (int) ($opcoes['resposta_a'] ?? 0));
     if ($conversa['canal'] === 'whatsapp') {
-        $resultado = metaWaEnviarTexto($conversa['contato_externo'], $texto);
+        $resultado = metaWaEnviarTexto($conversa['contato_externo'], $texto, $citada['meta_id'] ?? null);
     } else {
-        $resultado = metaPaginaEnviarTexto($conversa['contato_externo'], $texto, $humanAgent);
+        $resultado = metaPaginaEnviarTexto($conversa['contato_externo'], $texto, $humanAgent, $citada['meta_id'] ?? null);
     }
 
     $mensagemId = crmInserirMensagem($pdo, $conversa, [
@@ -966,6 +1025,7 @@ function crmEnviarTexto(PDO $pdo, array $conversa, string $texto, array $autor, 
         'human_agent' => $humanAgent,
         'automatica' => !empty($opcoes['automatica']),
         'reserva_id' => $opcoes['reserva_id'] ?? null,
+        'resposta_a_id' => $citada['id'] ?? null,
         'autor_id' => $autor['id'] ?? null,
         'autor_nome' => $autor['nome'] ?? null,
     ]);
@@ -1343,6 +1403,8 @@ function crmRegistrarEntradaWhatsapp(PDO $pdo, array $mensagem, array $contatos)
         'meta_id' => $metaId,
         'status' => 'recebida',
         'criado_em' => crmDeTimestamp($mensagem['timestamp'] ?? null),
+        // O cliente respondeu citando uma mensagem (arrastou o balão para o lado no WhatsApp).
+        'resposta_a_id' => crmIdPorMetaId($pdo, 'whatsapp', (string) ($mensagem['context']['id'] ?? '')),
     ];
 
     $payload = null; // botão de resposta rápida de um modelo (ex.: "crm:reserva:55:0" no lembrete)
@@ -1461,6 +1523,7 @@ function crmProcessarPagina(PDO $pdo, array $payload, string $canal): void
                 'status' => $eco ? 'enviada' : 'recebida',
                 'fora_do_sistema' => $eco,
                 'criado_em' => $quando,
+                'resposta_a_id' => crmIdPorMetaId($pdo, $canal, (string) ($mensagem['reply_to']['mid'] ?? '')),
             ];
 
             // Texto e cada anexo viram um balão (várias fotos de uma vez chegam juntas no mesmo mid).

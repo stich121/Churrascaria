@@ -221,13 +221,20 @@ function metaWaEnviar(array $payload): array
     return metaResultadoEnvio($resposta, 'whatsapp');
 }
 
-function metaWaEnviarTexto(string $paraDigitos, string $texto): array
+/** $citar: wamid da mensagem que a resposta cita (o cliente vê o balão citado, como no app). */
+function metaWaEnviarTexto(string $paraDigitos, string $texto, ?string $citar = null): array
 {
     return metaWaEnviar([
         'to' => $paraDigitos,
         'type' => 'text',
         'text' => ['preview_url' => false, 'body' => $texto],
-    ]);
+    ] + metaWaContexto($citar));
+}
+
+/** Campo "context" da resposta citando uma mensagem (vazio quando não cita nada). */
+function metaWaContexto(?string $citar): array
+{
+    return $citar !== null && $citar !== '' ? ['context' => ['message_id' => $citar]] : [];
 }
 
 /**
@@ -276,7 +283,7 @@ function metaWaEnviarTemplate(string $paraDigitos, string $nome, string $idioma,
  * Arquivo pelo WhatsApp: sobe para a Meta (/media, devolve um id) e manda a mensagem com esse id.
  * $tipo: image, sticker, audio, video ou document. A legenda só vale para foto, vídeo e documento.
  */
-function metaWaEnviarArquivo(string $paraDigitos, string $tipo, string $conteudo, string $mime, string $nome, string $legenda): array
+function metaWaEnviarArquivo(string $paraDigitos, string $tipo, string $conteudo, string $mime, string $nome, string $legenda, ?string $citar = null): array
 {
     $config = crmConfig();
     if (!crmWhatsappConfigurado()) {
@@ -301,7 +308,7 @@ function metaWaEnviarArquivo(string $paraDigitos, string $tipo, string $conteudo
         $parte['filename'] = $nome;
     }
 
-    return metaWaEnviar(['to' => $paraDigitos, 'type' => $tipo, $tipo => $parte]);
+    return metaWaEnviar(['to' => $paraDigitos, 'type' => $tipo, $tipo => $parte] + metaWaContexto($citar));
 }
 
 /** Dados do número conectado (nome verificado, número e qualidade) ou ['erro' => ...]. */
@@ -361,9 +368,8 @@ function metaWaUrlMidia(string $midiaId): ?string
  * Texto pela Send API da Página. $humanAgent: resposta de uma pessoa entre 24 h e 7 dias depois da
  * última mensagem do cliente, com a etiqueta HUMAN_AGENT (nunca usar em mensagem automática).
  */
-function metaPaginaEnviarTexto(string $destinatario, string $texto, bool $humanAgent): array
+function metaPaginaEnviarTexto(string $destinatario, string $texto, bool $humanAgent, ?string $citar = null): array
 {
-    $config = crmConfig();
     if (!crmPaginaConfigurada()) {
         return metaSimularEnvio();
     }
@@ -377,9 +383,25 @@ function metaPaginaEnviarTexto(string $destinatario, string $texto, bool $humanA
         $payload['tag'] = 'HUMAN_AGENT';
     }
 
-    $resposta = metaRequisicao('POST', $config['page_id'] . '/messages', $config['page_token'], $payload);
+    return metaPaginaEnviarCitando($payload, $citar);
+}
 
-    return metaResultadoEnvio($resposta, 'pagina');
+/**
+ * Envia pela Send API da Página com "reply_to" (resposta citando uma mensagem). A Meta documenta o reply_to
+ * para o Instagram; se a Página recusar (400), manda de novo sem a citação para a resposta não se perder.
+ */
+function metaPaginaEnviarCitando(array $payload, ?string $citar, int $timeout = 15): array
+{
+    $config = crmConfig();
+    if ($citar !== null && $citar !== '') {
+        $resposta = metaRequisicao('POST', $config['page_id'] . '/messages', $config['page_token'], $payload + ['reply_to' => ['mid' => $citar]], $timeout);
+        if ($resposta['status'] !== 400) {
+            return metaResultadoEnvio($resposta, 'pagina');
+        }
+        Logger::warn('Meta recusou a resposta citando; enviada sem a citação', ['action' => 'crm_citacao_recusada', 'codigo' => metaCodigoErro($resposta['corpo'] ?? null)]);
+    }
+
+    return metaResultadoEnvio(metaRequisicao('POST', $config['page_id'] . '/messages', $config['page_token'], $payload, $timeout), 'pagina');
 }
 
 /**
@@ -435,9 +457,8 @@ function metaPaginaEnviarArquivo(string $destinatario, string $tipo, string $con
 }
 
 /** Arquivo pelo Instagram: a Meta busca o arquivo no link (público, de uso temporário). */
-function metaPaginaEnviarArquivoPorLink(string $destinatario, string $tipo, string $url, bool $humanAgent): array
+function metaPaginaEnviarArquivoPorLink(string $destinatario, string $tipo, string $url, bool $humanAgent, ?string $citar = null): array
 {
-    $config = crmConfig();
     if (!crmPaginaConfigurada()) {
         return metaSimularEnvio();
     }
@@ -451,7 +472,7 @@ function metaPaginaEnviarArquivoPorLink(string $destinatario, string $tipo, stri
         $payload['tag'] = 'HUMAN_AGENT';
     }
 
-    return metaResultadoEnvio(metaRequisicao('POST', $config['page_id'] . '/messages', $config['page_token'], $payload, 60), 'pagina');
+    return metaPaginaEnviarCitando($payload, $citar, 60);
 }
 
 /** Nome da Página e o Instagram profissional ligado a ela, ou ['erro' => ...]. */

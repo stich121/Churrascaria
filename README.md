@@ -1134,3 +1134,73 @@ Nova tela **CRM > Relatórios** (`crm-relatorios.php`, só o desenvolvedor, como
 - **Alterados:** `crm.php`, `crm.js`, `crm-configuracoes.php`, `crm-envios.php`, `crm-relatorios.php`, `menu-funcionario.php`, `lib/Crm.php`, `lib/CrmTela.php`, `style.css`. Também mudaram só comentários: `crm-cron.php` e `lib/CrmAutomacao.php`.
 - **Versão nova do CSS** (`style.css?v=20261201-15`) em todas as páginas que o usam: `area-reservas.php`, `clientes.php`, `dashboard.php`, `funcionarios.php`, `historico.php`, `logs.php`, `mesas.php`, `painel-reservas.php`, `tipos-reserva.php` e `trocar-senha.php`, além das telas do CRM. O `crm.js` foi para `v=20261201-5`.
 - Sem mudança no banco.
+
+## 🔁 CRM 01/12/2026: transferir conversa, responder citando, aviso com o CRM fechado e uso no celular
+
+### Transferir a conversa
+- Botão **Transferir** (ícone ⇄) no topo da conversa. Abre um painel com **Para quem** (todos os funcionários ativos) e um **Recado** opcional.
+- O recado vira **nota interna** ("Para Ana: ..."). Na conversa aparece "Fulano transferiu a conversa para Ana".
+- **Ninguém (devolver para a fila)** tira o responsável. Escolher a si mesmo equivale a "Assumir".
+- Enquanto o CRM for só do desenvolvedor, os outros funcionários aparecem como "sem acesso ao CRM ainda". Dá para transferir, mas a mensagem avisa que a pessoa ainda não entra no CRM.
+- Quem recebe ganha um **aviso no celular/computador** (veja abaixo), se tiver ligado o sino.
+- Registro: atividade `transferiu` em `crm_atividades` e `crm_conversa_transferida` no log de auditoria (só ids).
+
+### Responder citando uma mensagem
+- Passe o mouse no balão e clique na **seta ↩** (ao lado do rostinho de reagir). No celular, **arraste o balão para a direita**, como no WhatsApp.
+- Uma barra "Respondendo a..." aparece acima do campo. O **×** ou **Esc** cancelam.
+- Vale para texto, foto, áudio, vídeo e documento. O balão enviado mostra a mensagem citada. Clicar na citação rola até a original e a destaca.
+- **Para a Meta:**
+  - WhatsApp: `context.message_id` (o cliente vê a citação no app);
+  - Instagram: `reply_to.mid` (documentado pela Meta);
+  - Messenger: o CRM manda `reply_to` e, se a Página recusar (HTTP 400), reenvia sem a citação, para a resposta não se perder. Arquivo pelo Messenger sai sem citação (o envio multipart não leva citação); ela fica só no CRM;
+  - mensagem simulada ou que falhou não tem id da Meta: a citação fica só no CRM.
+- **Quando o cliente responde citando**, o CRM liga a resposta à mensagem original. No WhatsApp usa `messages[].context.id`; no Messenger e no Instagram, `message.reply_to.mid`.
+- Banco: coluna nova `crm_mensagens.resposta_a_id`.
+
+### Aviso com o CRM fechado (Web Push)
+- Basta ligar o **sino (Avisos)** do CRM. Além do som e da notificação com o CRM aberto, ele inscreve o navegador para receber aviso **com a aba ou o app fechado**. Desligar o sino cancela a inscrição.
+- **Avisa quando:** chega mensagem nova do cliente e quando uma conversa é transferida para você. Tocar no aviso abre a conversa.
+- **Quem recebe:** o responsável pela conversa. Se a conversa não tem responsável, todos que ligaram o sino.
+- Com o CRM aberto e em foco, a própria tela avisa e o service worker não repete. Mensagem que chega com mais de 6 h de atraso não gera aviso.
+- **iPhone:** só funciona com o sistema instalado na Tela de Início (iOS 16.4 ou mais novo). No Safari comum, o sino avisa só com o CRM aberto e explica como instalar.
+- **Ajustes do CRM > Avisos:** lista os seus aparelhos com aviso ligado (navegador, data e último aviso), com **Remover** e **Enviar aviso de teste**.
+- **Como funciona:**
+  - `lib/CrmPush.php` implementa o padrão Web Push sem biblioteca externa: VAPID (RFC 8292, assinatura ES256) e conteúdo cifrado (RFC 8291, aes128gcm), só com o `openssl` e o `curl` do PHP;
+  - o par de chaves do site é criado sozinho no primeiro uso e fica em `crm_ajustes` (`push_vapid_privada` e `push_vapid_publica`). O "assunto" VAPID é o endereço do site, guardado na inscrição (`push_assunto`);
+  - as inscrições ficam em `crm_push`. Só são aceitos endereços dos serviços de push conhecidos (Google FCM, Mozilla, Apple e Windows), porque o servidor faz POST nesse endereço. Inscrição recusada com 404 ou 410 é apagada, e também depois de 5 falhas seguidas;
+  - o texto vai cifrado: o serviço de push do Google ou da Apple não lê o conteúdo;
+  - o webhook chama o aviso depois de responder à Meta. Qualquer erro no aviso vai só para o log e nunca derruba o webhook;
+  - `crm-push.php` (só desenvolvedor, com CSRF) atende `?acao=chave`, `inscrever`, `cancelar`, `testar` e `remover`;
+  - o `service-worker.js` (versão `v3`) ganhou os eventos `push` e `notificationclick`.
+
+### Celular (PWA)
+- Com uma conversa aberta (ou a Nova conversa), o CRM ocupa **a tela inteira**, como no WhatsApp. A seta volta para a lista, e a ficha também abre em tela cheia.
+- Antes, o topo do site, a barra do CRM e o aviso de modo de teste ocupavam metade da tela, e o campo de mensagem ficava abaixo da dobra, com rolagem dupla.
+- Considera a área segura do iPhone (barra de status e cantos) quando o sistema está instalado (`viewport-fit=cover` no `crm.php`).
+- O aviso da página (ex.: "Conversa transferida...") vira aviso flutuante no celular, porque a conversa em tela cheia cobre a faixa do topo.
+- O painel de emojis, a barra de reações e o visor de fotos ficam por cima da tela cheia. O painel de transferir ocupa a largura da tela.
+- Os botões ao lado do balão ficam maiores no toque (34px).
+- Correção: o aviso "Nenhum modelo aprovado sincronizado" da Nova conversa quebrava o texto em colunas no celular.
+
+### Testes (01/12/2026)
+Banco MariaDB temporário e `php -S` local, entrando como desenvolvedor:
+- **Citação:**
+  - no computador, responder citando mostrou a barra, enviou, limpou a barra e desenhou a citação no balão;
+  - no modo celular (390×844, com toque), arrastar o balão para a direita abriu a citação certa;
+  - um webhook simulado do WhatsApp com `context.id` ligou a resposta do cliente à mensagem original;
+  - o `context.message_id` sai no corpo do envio.
+- **Transferência:** para "Ana Souza" com recado, gerou a mensagem de sistema, a nota interna "Para Ana Souza: ..." e o aviso de que ela ainda não tem acesso.
+- **Web Push:**
+  - a biblioteca de referência `http_ece` (Node) decifrou certo, com acento e emoji, o que o PHP cifrou;
+  - o `crypto.verify` do Node validou a assinatura VAPID (200 de 200 assinaturas geradas);
+  - no serviço real do Google, uma assinatura falsa recebe 403 e a do CRM passa da autenticação. O endereço inventado do teste recebeu 410 e foi apagado sozinho;
+  - **não deu para ver a notificação chegando de verdade:** o navegador automático bloqueia notificações, e o Chrome e o Edge com perfil temporário não completaram a inscrição no serviço de push. O primeiro teste real é o botão "Enviar aviso de teste" depois de subir para a Hostinger.
+- **Celular:** sem rolagem para o lado em Conversas, conversa aberta, Envios, Relatórios e Ajustes. A conversa, a ficha, a Nova conversa e o painel de emojis ocuparam a tela toda. Não foi testado num aparelho de verdade.
+- Nenhum erro de PHP no servidor local. No console, só o aviso esperado de que o navegador automático não tem push.
+
+### Arquivos
+- **Novos:** `crm-push.php` e `lib/CrmPush.php`.
+- **Alterados:** `crm.php`, `crm.js`, `crm-midia.js`, `crm-configuracoes.php`, `service-worker.js`, `style.css`, `lib/Crm.php`, `lib/CrmTela.php`, `lib/CrmMidia.php` e `lib/MetaApi.php`.
+- **Versão nova do CSS** (`style.css?v=20261201-16`) em todas as páginas que o usam: `area-reservas.php`, `clientes.php`, `dashboard.php`, `funcionarios.php`, `historico.php`, `logs.php`, `mesas.php`, `painel-reservas.php`, `tipos-reserva.php`, `trocar-senha.php` e as telas do CRM. O `crm.js` foi para `v=20261201-6` e o `crm-midia.js` para `v=20261201-4`.
+- **Banco:** versão **6** do CRM. Atualiza sozinho no primeiro acesso (coluna `resposta_a_id` e tabela `crm_push`).
+- **Na Hostinger:** precisa de HTTPS (já tem) e das extensões `openssl` e `curl` do PHP, que o CRM já usa.

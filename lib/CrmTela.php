@@ -263,6 +263,30 @@ function crmReacoesMensagem(array $mensagem, bool $podeReagir): string
     return $html . '</div>';
 }
 
+/** Texto curto de uma mensagem para a citação ("Foto · legenda", "Áudio", o começo do texto). */
+function crmPreviaCitacao(?string $tipo, ?string $corpo, ?string $midiaTipo): string
+{
+    if ($tipo === null) {
+        return 'Mensagem apagada';
+    }
+    $previa = crmPreviaMensagem(['direcao' => 'entrada', 'tipo' => $tipo, 'corpo' => (string) $corpo, 'midia_tipo' => $midiaTipo]);
+
+    return mb_strlen($previa, 'UTF-8') > 140 ? mb_substr($previa, 0, 139, 'UTF-8') . '…' : $previa;
+}
+
+/** Balão citado dentro da resposta (como no WhatsApp). Clicar leva até a mensagem original. */
+function crmCitacaoMensagem(array $mensagem): string
+{
+    if (empty($mensagem['resposta_a_id'])) {
+        return '';
+    }
+    $daEquipe = ($mensagem['cit_direcao'] ?? '') === 'saida';
+    $quem = $daEquipe ? ($mensagem['cit_autor'] ? 'Você (' . $mensagem['cit_autor'] . ')' : 'Você') : 'Contato';
+
+    return '<button type="button" class="crm-citacao' . ($daEquipe ? ' crm-citacao--equipe' : '') . '" data-ir-mensagem="' . (int) $mensagem['resposta_a_id'] . '" title="Ir para a mensagem citada">'
+        . '<strong>' . e($quem) . '</strong><span>' . e(crmPreviaCitacao($mensagem['cit_tipo'] ?? null, $mensagem['cit_corpo'] ?? null, $mensagem['cit_midia_tipo'] ?? null)) . '</span></button>';
+}
+
 /**
  * O histórico da conversa (balões), do mais antigo para o mais novo. $canal liga o botão de reagir
  * (WhatsApp e Instagram; o Messenger não deixa a Página reagir pela API).
@@ -328,6 +352,7 @@ function crmTelaMensagens(array $mensagens, string $canal = ''): string
         if ($rotulos !== []) {
             $html .= '<div class="crm-msg-rotulo">' . implode(' · ', $rotulos) . '</div>';
         }
+        $html .= crmCitacaoMensagem($mensagem);
 
         if ($mensagem['tipo'] === 'midia') {
             $html .= '<div class="crm-msg-midia">' . crmMidiaMensagem($mensagem) . '</div>';
@@ -348,9 +373,17 @@ function crmTelaMensagens(array $mensagens, string $canal = ''): string
 
         $html .= '<div class="crm-msg-rodape">' . e($hora) . ($saida ? ' ' . crmStatusMensagem($mensagem) : '') . '</div>';
         $html .= crmReacoesMensagem($mensagem, $podeReagir);
-        if ($podeReagir && $mensagem['status'] !== 'falhou' && $mensagem['tipo'] !== 'nao_suportada') {
-            $html .= '<button type="button" class="crm-reagir" data-reagir="' . (int) $mensagem['id'] . '" title="Reagir com emoji" aria-label="Reagir com emoji">'
-                . '<i class="fa-regular fa-face-smile" aria-hidden="true"></i></button>';
+        // Botões ao lado do balão: responder citando (todos os canais) e reagir (WhatsApp e Instagram).
+        if ($mensagem['status'] !== 'falhou') {
+            $html .= '<div class="crm-msg-acoes">'
+                . '<button type="button" class="crm-msg-acao crm-responder" data-responder="' . (int) $mensagem['id'] . '"'
+                . ' data-quem="' . e($saida ? 'Você' : 'Contato') . '" data-previa="' . e(crmPreviaCitacao($mensagem['tipo'], $mensagem['corpo'], $mensagem['midia_tipo'])) . '"'
+                . ' title="Responder citando esta mensagem" aria-label="Responder citando esta mensagem"><i class="fa-solid fa-reply" aria-hidden="true"></i></button>';
+            if ($podeReagir && $mensagem['tipo'] !== 'nao_suportada') {
+                $html .= '<button type="button" class="crm-msg-acao crm-reagir" data-reagir="' . (int) $mensagem['id'] . '" title="Reagir com emoji" aria-label="Reagir com emoji">'
+                    . '<i class="fa-regular fa-face-smile" aria-hidden="true"></i></button>';
+            }
+            $html .= '</div>';
         }
         $html .= '</div>';
     }

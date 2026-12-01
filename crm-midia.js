@@ -424,6 +424,7 @@
 
         api.postar(dados).then(function (resposta) {
             enviandoAnexo = false;
+            if (resposta.ok && api.limparCitacao) api.limparCitacao();
             if (!resposta.ok) {
                 if (balao) balao.remove();
                 if (!arquivoDireto) {

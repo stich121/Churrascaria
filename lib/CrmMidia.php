@@ -266,7 +266,7 @@ function crmMidiaNomeSeguro(string $nome, string $mime): string
  * Instagram (que não têm legenda) sai como texto logo depois.
  * Devolve ['ok' => bool, 'erro' => ?string, 'mensagem_id' => ?int].
  */
-function crmEnviarMidia(PDO $pdo, array $conversa, string $conteudo, string $nomeOriginal, string $tipoPedido, string $legenda, array $autor): array
+function crmEnviarMidia(PDO $pdo, array $conversa, string $conteudo, string $nomeOriginal, string $tipoPedido, string $legenda, array $autor, int $respostaA = 0): array
 {
     $falha = fn (string $erro) => ['ok' => false, 'erro' => $erro, 'mensagem_id' => null];
     $canal = (string) $conversa['canal'];
@@ -324,8 +324,10 @@ function crmEnviarMidia(PDO $pdo, array $conversa, string $conteudo, string $nom
     $nome = crmMidiaNomeSeguro($nomeOriginal, $mime);
     $legendaJunto = $canal === 'whatsapp' && in_array($tipo, ['image', 'video', 'document'], true);
 
+    // Resposta citando: o arquivo leva a citação (no Messenger, que sobe o arquivo junto, ela fica só no CRM).
+    $citada = crmMensagemCitada($pdo, $conversa, $respostaA);
     if ($canal === 'whatsapp') {
-        $resultado = metaWaEnviarArquivo($conversa['contato_externo'], $tipo, $conteudo, $mime, $nome, $legendaJunto ? $legenda : '');
+        $resultado = metaWaEnviarArquivo($conversa['contato_externo'], $tipo, $conteudo, $mime, $nome, $legendaJunto ? $legenda : '', $citada['meta_id'] ?? null);
     } elseif ($canal === 'messenger') {
         $resultado = metaPaginaEnviarArquivo($conversa['contato_externo'], $tipo, $conteudo, $mime, $nome, $humanAgent);
     } else {
@@ -334,7 +336,7 @@ function crmEnviarMidia(PDO $pdo, array $conversa, string $conteudo, string $nom
             $url = crmMidiaPublicar($conteudo, $mime);
             $resultado = $url === null
                 ? ['ok' => false, 'id' => null, 'erro' => 'Não foi possível preparar o link do arquivo para o Instagram (pasta crm-midia sem permissão).', 'simulado' => false, 'codigo' => null, 'http' => 0]
-                : metaPaginaEnviarArquivoPorLink($conversa['contato_externo'], $tipo, $url, $humanAgent);
+                : metaPaginaEnviarArquivoPorLink($conversa['contato_externo'], $tipo, $url, $humanAgent, $citada['meta_id'] ?? null);
         }
     }
 
@@ -349,6 +351,7 @@ function crmEnviarMidia(PDO $pdo, array $conversa, string $conteudo, string $nom
         'midia_mime' => $mime,
         'midia_nome' => $tipo === 'document' ? $nome : null,
         'human_agent' => $humanAgent,
+        'resposta_a_id' => $citada['id'] ?? null,
         'autor_id' => $autor['id'] ?? null,
         'autor_nome' => $autor['nome'] ?? null,
     ]);

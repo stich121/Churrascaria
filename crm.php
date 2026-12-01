@@ -220,7 +220,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     switch ($acao) {
         case 'enviar_texto':
             $texto = (string) ($_POST['texto'] ?? '');
-            $resultado = crmEnviarTexto($pdo, $conversa, $texto, $autor);
+            $resultado = crmEnviarTexto($pdo, $conversa, $texto, $autor, ['resposta_a' => (int) ($_POST['resposta_a'] ?? 0)]);
             if (!$resultado['ok'] && !$ajax) {
                 $_SESSION['crm_rascunho'] = [(int) $conversa['id'], $texto];
             }
@@ -238,7 +238,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             $tipoPedido = in_array($_POST['tipo'] ?? '', ['sticker', 'voz'], true) ? $_POST['tipo'] : 'auto';
             $resultado = crmEnviarMidia($pdo, $conversa, (string) file_get_contents((string) $arquivo['tmp_name']),
-                (string) $arquivo['name'], $tipoPedido, (string) ($_POST['texto'] ?? ''), $autor);
+                (string) $arquivo['name'], $tipoPedido, (string) ($_POST['texto'] ?? ''), $autor, (int) ($_POST['resposta_a'] ?? 0));
             crmResponder($resultado['ok'], $resultado['erro'], $voltar, $ajax);
             // no break: crmResponder() termina a requisição
 
@@ -289,6 +289,53 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             crmMensagemSistema($pdo, $conversa, $autor['nome'] . ' assumiu a conversa.');
             crmRegistrarAtividade($pdo, (int) $conversa['id'], 'assumiu', $autor);
             crmResponder(true, null, $voltar, $ajax);
+
+        case 'transferir':
+            // Passa a conversa para outra pessoa da equipe (ou devolve para a fila, sem responsável).
+            $paraId = (int) ($_POST['para_id'] ?? 0);
+            $recado = crmLimparTexto((string) ($_POST['recado'] ?? ''), 500);
+            $atualId = (int) ($conversa['responsavel_id'] ?? 0);
+            if ($paraId === $atualId) {
+                crmResponder(false, $paraId === 0 ? 'A conversa já está sem responsável.' : 'A conversa já está com essa pessoa.', $voltar, $ajax);
+            }
+            $destino = null;
+            if ($paraId !== 0) {
+                $destino = crmEquipe($pdo)[$paraId] ?? null;
+                if ($destino === null) {
+                    crmResponder(false, 'Escolha uma pessoa ativa da equipe.', $voltar, $ajax);
+                }
+            }
+            $pdo->prepare('UPDATE crm_conversas SET responsavel_id = ?, responsavel_nome = ? WHERE id = ?')
+                ->execute([$destino['id'] ?? null, $destino['nome'] ?? null, $conversa['id']]);
+            $paraSiMesmo = $destino !== null && $destino['id'] === $autor['id'];
+            crmMensagemSistema($pdo, $conversa, $destino === null
+                ? $autor['nome'] . ' devolveu a conversa para a fila (sem responsável).'
+                : ($paraSiMesmo ? $autor['nome'] . ' assumiu a conversa.' : $autor['nome'] . ' transferiu a conversa para ' . $destino['nome'] . '.'));
+            if ($recado !== '') {
+                crmInserirMensagem($pdo, $conversa, ['direcao' => 'interna', 'tipo' => 'nota', 'corpo' => ($destino !== null && !$paraSiMesmo ? 'Para ' . $destino['nome'] . ': ' : '') . $recado,
+                    'autor_id' => $autor['id'], 'autor_nome' => $autor['nome']]);
+            }
+            crmRegistrarAtividade($pdo, (int) $conversa['id'], $paraSiMesmo ? 'assumiu' : 'transferiu', $autor);
+            Logger::audit('crm_conversa_transferida', ['conversa_id' => (int) $conversa['id'], 'de' => $atualId ?: null, 'para' => $destino['id'] ?? null]);
+
+            $mensagemOk = $destino === null ? 'Conversa devolvida para a fila.' : ($paraSiMesmo ? 'A conversa agora é sua.' : 'Conversa transferida para ' . $destino['nome'] . '.');
+            if ($destino !== null && !$paraSiMesmo) {
+                // Aviso no celular/computador de quem recebeu (se ligou o sino do CRM).
+                $clienteTransferido = crmClienteDaConversa($pdo, $conversa);
+                $avisados = crmPushEnviar($pdo, crmPushInscricoes($pdo, $destino['id']), [
+                    'titulo' => $autor['nome'] . ' passou uma conversa para você',
+                    'corpo' => crmNomeConversa(['cliente_nome' => $clienteTransferido['nome'] ?? ''] + $conversa) . ($recado !== '' ? ': ' . $recado : ''),
+                    'url' => 'crm.php?c=' . (int) $conversa['id'],
+                    'tag' => 'crm-' . (int) $conversa['id'],
+                    'tipo' => 'transferencia',
+                ]);
+                if (!$destino['acesso']) {
+                    $mensagemOk .= ' Atenção: ' . $destino['nome'] . ' ainda não tem acesso ao CRM.';
+                } elseif ($avisados['enviados'] > 0) {
+                    $mensagemOk .= ' A pessoa recebeu um aviso no celular/computador.';
+                }
+            }
+            crmResponder(true, $mensagemOk, crmUrl($filtros, ['c' => (int) $conversa['id']]), $ajax);
 
         case 'encerrar':
             $pdo->prepare("UPDATE crm_conversas SET estado = 'encerrada', nao_lidas = 0 WHERE id = ?")->execute([$conversa['id']]);
@@ -644,7 +691,12 @@ function crmEtiquetasDasConversas(PDO $pdo, array $ids): array
 
 function crmCarregarMensagens(PDO $pdo, int $conversaId): array
 {
-    $stmt = $pdo->prepare('SELECT * FROM crm_mensagens WHERE conversa_id = ? ORDER BY id DESC LIMIT 300');
+    // Com a mensagem citada (resposta citando): quem escreveu e o começo do texto, para o balão de citação.
+    $stmt = $pdo->prepare(
+        'SELECT m.*, q.direcao AS cit_direcao, q.tipo AS cit_tipo, q.corpo AS cit_corpo, q.midia_tipo AS cit_midia_tipo, q.autor_nome AS cit_autor
+         FROM crm_mensagens m LEFT JOIN crm_mensagens q ON q.id = m.resposta_a_id
+         WHERE m.conversa_id = ? ORDER BY m.id DESC LIMIT 300'
+    );
     $stmt->execute([$conversaId]);
 
     return array_reverse($stmt->fetchAll(PDO::FETCH_ASSOC));
@@ -945,6 +997,28 @@ function crmCamposTemplate(array $templates, string $idPrefixo, ?int $selecionad
 }
 
 /** Campos escondidos comuns às ações de uma conversa. */
+/**
+ * Pessoas ativas da equipe, por id: ['id', 'nome', 'acesso' => pode abrir o CRM agora].
+ * Enquanto o CRM for só do desenvolvedor, os outros aparecem na transferência marcados "sem acesso ainda".
+ */
+function crmEquipe(PDO $pdo): array
+{
+    static $equipe = null;
+    if ($equipe !== null) {
+        return $equipe;
+    }
+    $equipe = [];
+    foreach ($pdo->query('SELECT id, nome, usuario, nivel FROM funcionarios WHERE ativo = 1 ORDER BY nome')->fetchAll(PDO::FETCH_ASSOC) as $pessoa) {
+        $equipe[(int) $pessoa['id']] = [
+            'id' => (int) $pessoa['id'],
+            'nome' => (string) $pessoa['nome'],
+            'acesso' => (int) $pessoa['nivel'] >= NIVEL_DESENVOLVEDOR && strcasecmp((string) $pessoa['usuario'], USUARIO_DESENVOLVEDOR) === 0,
+        ];
+    }
+
+    return $equipe;
+}
+
 function crmCamposConversa(array $conversa, array $filtros, bool $daFicha = false): string
 {
     return '<input type="hidden" name="csrf_token" value="' . e(csrfToken()) . '">'
@@ -981,9 +1055,9 @@ $configJs = [
 <html lang="pt-BR">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title><?= $contadores['naoLidas'] > 0 ? '(' . $contadores['naoLidas'] . ') ' : '' ?>CRM - Churrascaria Pampulha</title>
-    <link rel="stylesheet" href="style.css?v=20261201-15">
+    <link rel="stylesheet" href="style.css?v=20261201-16">
     <link rel="stylesheet" href="crm-relatorios.css?v=20261201-2">
     <?php include __DIR__ . '/pwa-head.php'; ?>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
@@ -1026,7 +1100,7 @@ $configJs = [
                 <p class="crm-faixa crm-faixa--aviso"><i class="fa-solid fa-flask"></i> <span><strong>Modo de teste:</strong> as credenciais da Meta ainda não estão no config.php, então nada sai para o WhatsApp, Messenger ou Instagram (as mensagens ficam como "simulada"). Use o simulador em <a href="crm-configuracoes.php#simulador">Ajustes do CRM</a>.</span></p>
             <?php endif; ?>
             <?php if ($aviso !== null): ?>
-                <p class="crm-faixa crm-faixa--<?= $aviso['tipo'] === 'ok' ? 'ok' : 'erro' ?>" role="status"><i class="fa-solid <?= $aviso['tipo'] === 'ok' ? 'fa-circle-check' : 'fa-triangle-exclamation' ?>"></i> <span><?= e($aviso['texto']) ?></span></p>
+                <p class="crm-faixa crm-faixa--<?= $aviso['tipo'] === 'ok' ? 'ok' : 'erro' ?>" role="status" id="crm-aviso-pagina" data-tipo="<?= $aviso['tipo'] === 'ok' ? 'ok' : 'erro' ?>"><i class="fa-solid <?= $aviso['tipo'] === 'ok' ? 'fa-circle-check' : 'fa-triangle-exclamation' ?>"></i> <span><?= e($aviso['texto']) ?></span></p>
             <?php endif; ?>
 
             <div class="crm-layout<?= $conversaAtual !== null && !$mostrarNova ? ' crm-layout--com-conversa' : '' ?><?= $mostrarNova ? ' crm-layout--nova' : '' ?><?= $fichaAberta ? ' crm-ficha-aberta' : '' ?>" id="crm-layout">
@@ -1099,7 +1173,7 @@ $configJs = [
                             </div>
                             <p class="crm-ajuda">Pelas regras da Meta, a empresa só começa conversa pelo WhatsApp com um <strong>modelo aprovado</strong> (cobrado por mensagem). Messenger e Instagram não permitem iniciar conversa: só responder.</p>
                             <?php if ($templatesAprovados === []): ?>
-                                <p class="crm-faixa crm-faixa--aviso">Nenhum modelo aprovado sincronizado. Crie os modelos no Gerenciador do WhatsApp da Meta e clique em "Sincronizar modelos" em <a href="crm-configuracoes.php#modelos">Ajustes do CRM</a> (no modo de teste, use "Criar modelos de exemplo").</p>
+                                <p class="crm-faixa crm-faixa--aviso"><i class="fa-solid fa-circle-info"></i> <span>Nenhum modelo aprovado sincronizado. Crie os modelos no Gerenciador do WhatsApp da Meta e clique em "Sincronizar modelos" em <a href="crm-configuracoes.php#modelos">Ajustes do CRM</a> (no modo de teste, use "Criar modelos de exemplo").</span></p>
                             <?php else: ?>
                                 <form method="POST" action="crm.php" class="crm-form" id="crm-form-nova">
                                     <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
@@ -1227,6 +1301,32 @@ $configJs = [
                                         <button type="submit" class="btn btn-outline btn-sm" title="<?= e($rotuloBotao) ?>"><i class="fa-solid <?= e($iconeBotao) ?>"></i><span class="crm-rotulo-botao"><?= e($rotuloBotao) ?></span></button>
                                     </form>
                                 <?php endforeach; ?>
+                                <?php $responsavelAtual = (int) ($conversaAtual['responsavel_id'] ?? 0); ?>
+                                <details class="crm-transferir" id="crm-transferir">
+                                    <summary class="btn btn-outline btn-sm" title="Transferir para outra pessoa da equipe"><i class="fa-solid fa-right-left"></i><span class="crm-rotulo-botao">Transferir</span></summary>
+                                    <form method="POST" action="crm.php" class="crm-transferir-painel">
+                                        <input type="hidden" name="acao" value="transferir">
+                                        <?= crmCamposConversa($conversaAtual, $filtros) ?>
+                                        <p class="crm-transferir-titulo"><i class="fa-solid fa-right-left"></i> Transferir conversa</p>
+                                        <p class="crm-ajuda">Está com <strong><?= e($conversaAtual['responsavel_nome'] ?: 'ninguém (na fila)') ?></strong>.</p>
+                                        <label class="crm-campo">Para quem
+                                            <select name="para_id" required>
+                                                <option value="" disabled selected>Escolha…</option>
+                                                <?php foreach (crmEquipe($pdo) as $pessoa): ?>
+                                                    <option value="<?= (int) $pessoa['id'] ?>"<?= $pessoa['id'] === $responsavelAtual ? ' disabled' : '' ?>><?= e($pessoa['nome']) ?><?= $pessoa['id'] === $autor['id'] ? ' (você)' : '' ?><?= $pessoa['id'] === $responsavelAtual ? ' · está com a conversa' : '' ?><?= !$pessoa['acesso'] ? ' · sem acesso ao CRM ainda' : '' ?></option>
+                                                <?php endforeach; ?>
+                                                <?php if ($responsavelAtual > 0): ?><option value="0">Ninguém (devolver para a fila)</option><?php endif; ?>
+                                            </select>
+                                        </label>
+                                        <label class="crm-campo">Recado <span class="crm-ajuda">(opcional, vira nota interna)</span>
+                                            <textarea name="recado" rows="2" maxlength="500" placeholder="Ex.: quer orçamento para 40 pessoas no dia 20"></textarea>
+                                        </label>
+                                        <div class="crm-transferir-botoes">
+                                            <button type="button" class="btn btn-outline btn-sm" data-fechar-transferir>Cancelar</button>
+                                            <button type="submit" class="btn btn-primary btn-sm"><i class="fa-solid fa-right-left"></i>Transferir</button>
+                                        </div>
+                                    </form>
+                                </details>
                                 <button type="button" class="btn btn-outline btn-sm crm-botao-ficha" data-alternar-ficha title="Ficha do contato e reservas"><i class="fa-solid fa-id-card"></i><span class="crm-rotulo-botao">Ficha</span></button>
                             </div>
                         </div>
@@ -1261,6 +1361,11 @@ $configJs = [
 
                                 <?php if ($janelaAtual['estado'] !== 'fechada'): ?>
                                     <?php // Arquivo escolhido (foto, figurinha, áudio, vídeo, documento): prévia antes de enviar (crm.js). ?>
+                                    <div class="crm-citando" id="crm-citando" hidden>
+                                        <i class="fa-solid fa-reply" aria-hidden="true"></i>
+                                        <div class="crm-citando-texto"><strong id="crm-citando-quem"></strong><span id="crm-citando-previa"></span></div>
+                                        <button type="button" class="crm-botao-ferramenta" id="crm-citando-cancelar" title="Não citar (Esc)" aria-label="Não citar"><i class="fa-solid fa-xmark"></i></button>
+                                    </div>
                                     <div class="crm-anexo-previa" id="crm-anexo-previa" hidden aria-live="polite"></div>
                                     <div class="crm-gravacao" id="crm-gravacao" hidden role="status" aria-live="polite">
                                         <button type="button" class="crm-botao-ferramenta crm-gravacao-descartar" id="crm-gravacao-descartar" title="Descartar o áudio (Esc)" aria-label="Descartar o áudio"><i class="fa-solid fa-trash-can"></i></button>
@@ -1271,6 +1376,7 @@ $configJs = [
                                     </div>
                                     <form method="POST" action="crm.php" class="crm-form-envio" id="crm-form-envio" enctype="multipart/form-data">
                                         <input type="hidden" name="acao" value="enviar_texto">
+                                        <input type="hidden" name="resposta_a" id="crm-resposta-a" value="">
                                         <?= crmCamposConversa($conversaAtual, $filtros) ?>
                                         <div class="crm-respostas-rapidas" id="crm-respostas-rapidas" hidden role="listbox" aria-label="Respostas rápidas"></div>
                                         <div class="crm-figurinhas" id="crm-figurinhas" hidden role="dialog" aria-label="Figurinhas">
@@ -1704,8 +1810,8 @@ $configJs = [
     <div class="crm-toasts" id="crm-toasts" aria-live="polite"></div>
 
     <script>window.CrmConfig = <?= json_encode($configJs, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;</script>
-    <script src="crm.js?v=20261201-5"></script>
-    <script src="crm-midia.js?v=20261201-3"></script>
+    <script src="crm.js?v=20261201-6"></script>
+    <script src="crm-midia.js?v=20261201-4"></script>
     <script src="crm-emojis.js?v=20261201-1"></script>
     <?php renderizarControleSessao(); ?>
 </body>

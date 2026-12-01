@@ -87,6 +87,13 @@
         });
     }
 
+    // No celular a conversa cobre a tela inteira: o aviso da página (ex.: "Conversa transferida") vira um aviso flutuante.
+    var avisoPagina = document.getElementById('crm-aviso-pagina');
+    if (avisoPagina && layout && window.matchMedia('(max-width: 900px)').matches
+        && (layout.classList.contains('crm-layout--com-conversa') || layout.classList.contains('crm-layout--nova'))) {
+        setTimeout(function () { avisar(avisoPagina.textContent.trim(), avisoPagina.getAttribute('data-tipo')); }, 0);
+    }
+
     // ── Ficha e rolagem ─────────────────────────────────────────────────────────
     document.querySelectorAll('[data-alternar-ficha]').forEach(function (botao) {
         botao.addEventListener('click', function () {
@@ -309,6 +316,7 @@
 
         postar(dados).then(function (resposta) {
             enviando = false;
+            if (resposta.ok) limparCitacao();
             if (!resposta.ok) {
                 if (balao) balao.remove();
                 if (texto.value === '') {
@@ -671,22 +679,115 @@
             if (avisosLigados()) {
                 guardar('crm:avisos', '0');
                 mostrarEstadoAvisos();
-                avisar('Avisos desligados.');
+                desligarPush();
+                avisar('Avisos desligados neste aparelho.');
                 return;
             }
             guardar('crm:avisos', '1');
             mostrarEstadoAvisos();
             tocarSom();
-            if ('Notification' in window && Notification.permission === 'default') {
-                Notification.requestPermission().then(function (permissao) {
-                    avisar(permissao === 'granted'
-                        ? 'Avisos ligados: som e notificação quando chegar mensagem nova.'
-                        : 'Avisos ligados só com som (o navegador não liberou as notificações).');
+            var pedido = 'Notification' in window && Notification.permission === 'default'
+                ? Notification.requestPermission()
+                : Promise.resolve('Notification' in window ? Notification.permission : 'denied');
+            pedido.then(function (permissao) {
+                if (permissao !== 'granted') {
+                    avisar('Avisos ligados só com som e com o CRM aberto: o navegador não liberou as notificações.', 'info');
+                    return;
+                }
+                if (!PUSH_SUPORTADO) {
+                    avisar(IOS_SEM_APP
+                        ? 'Avisos ligados com o CRM aberto. No iPhone, para avisar com o CRM fechado, adicione o sistema à Tela de Início (Compartilhar > Adicionar à Tela de Início) e ligue o sino por lá.'
+                        : 'Avisos ligados com o CRM aberto. Este navegador não recebe aviso com o CRM fechado.', 'info');
+                    return;
+                }
+                ligarPush(false).then(function (ok) {
+                    if (ok) avisar('Avisos ligados: som e notificação, também com o CRM fechado neste aparelho.');
                 });
-            } else {
-                avisar('Avisos ligados' + ('Notification' in window && Notification.permission === 'granted' ? ': som e notificação.' : ' (só com som).'));
-            }
+            });
         });
+    }
+
+    // ── Aviso com o CRM fechado (Web Push pelo service-worker.js; servidor: crm-push.php) ──
+    var PUSH_SUPORTADO = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+    var IOS_SEM_APP = /iPhone|iPad|iPod/.test(navigator.userAgent) && !window.navigator.standalone;
+
+    function bytesDaChave(base64url) {
+        var base64 = (base64url + '==='.slice((base64url.length + 3) % 4)).replace(/-/g, '+').replace(/_/g, '/');
+        var bruto = window.atob(base64);
+        var bytes = new Uint8Array(bruto.length);
+        for (var i = 0; i < bruto.length; i++) bytes[i] = bruto.charCodeAt(i);
+        return bytes;
+    }
+
+    function mesmaChave(buffer, bytes) {
+        if (!buffer) return false;
+        var atual = new Uint8Array(buffer);
+        if (atual.length !== bytes.length) return false;
+        for (var i = 0; i < atual.length; i++) if (atual[i] !== bytes[i]) return false;
+        return true;
+    }
+
+    function postarPush(dados) {
+        var corpo = new FormData();
+        Object.keys(dados).forEach(function (chave) { corpo.append(chave, dados[chave]); });
+        corpo.append('csrf_token', cfg.csrf || '');
+        return fetch('crm-push.php', { method: 'POST', body: corpo, credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+            .then(function (resposta) { return resposta.json(); });
+    }
+
+    function registroSw() {
+        return navigator.serviceWorker.getRegistration().then(function (registro) {
+            return registro || navigator.serviceWorker.register('service-worker.js');
+        }).then(function () { return navigator.serviceWorker.ready; });
+    }
+
+    function ligarPush(silencioso) {
+        if (!PUSH_SUPORTADO || Notification.permission !== 'granted') return Promise.resolve(false);
+        var registro;
+        return registroSw().then(function (r) {
+            registro = r;
+            return fetch('crm-push.php?acao=chave', { credentials: 'same-origin', headers: { 'Accept': 'application/json' } });
+        }).then(function (resposta) { return resposta.json(); }).then(function (resposta) {
+            if (!resposta.ok) throw new Error(resposta.mensagem || 'o servidor não tem a chave de aviso');
+            var chave = bytesDaChave(resposta.chave);
+            return registro.pushManager.getSubscription().then(function (atual) {
+                // A chave do site mudou (servidor novo): refaz a inscrição.
+                if (atual && atual.options && !mesmaChave(atual.options.applicationServerKey, chave)) {
+                    return atual.unsubscribe().then(function () { return null; });
+                }
+                return atual;
+            }).then(function (atual) {
+                return atual || registro.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: chave });
+            });
+        }).then(function (inscricao) {
+            var json = inscricao.toJSON();
+            return postarPush({ acao: 'inscrever', endpoint: json.endpoint, p256dh: json.keys.p256dh, auth: json.keys.auth });
+        }).then(function (resposta) {
+            if (!resposta.ok) throw new Error(resposta.mensagem || 'o servidor recusou');
+            guardar('crm:push', '1');
+            return true;
+        }).catch(function (erro) {
+            guardar('crm:push', null);
+            if (!silencioso) avisar('O aviso com o CRM fechado não ligou (' + (erro && erro.message ? erro.message : 'erro do navegador') + '). Os avisos continuam com o CRM aberto.', 'erro');
+            return false;
+        });
+    }
+
+    function desligarPush() {
+        guardar('crm:push', null);
+        if (!PUSH_SUPORTADO) return;
+        navigator.serviceWorker.getRegistration().then(function (registro) {
+            return registro ? registro.pushManager.getSubscription() : null;
+        }).then(function (inscricao) {
+            if (!inscricao) return;
+            postarPush({ acao: 'cancelar', endpoint: inscricao.endpoint }).catch(function () {});
+            return inscricao.unsubscribe();
+        }).catch(function () { /* sem service worker: nada a desfazer */ });
+    }
+
+    // Sino já ligado: confere a inscrição (o navegador pode ter trocado o endereço, ou outra pessoa entrou).
+    if (botaoAvisos && avisosLigados() && PUSH_SUPORTADO && Notification.permission === 'granted') {
+        ligarPush(true);
     }
 
     // O navegador só libera som depois de um clique na página.
@@ -700,7 +801,8 @@
         if (visivel) avisar('Nova mensagem de ' + (entrada.nome || 'contato') + (entrada.previa ? ': ' + entrada.previa : ''), 'info');
         if (!avisosLigados()) return;
         tocarSom();
-        if (!visivel && 'Notification' in window && Notification.permission === 'granted') {
+        // Com o aviso com o CRM fechado ligado, o service worker já mostra a notificação (não duplica).
+        if (!visivel && lerGuardado('crm:push') !== '1' && 'Notification' in window && Notification.permission === 'granted') {
             var notificacao = new Notification(entrada.nome || 'Nova mensagem no CRM', {
                 body: entrada.previa || '',
                 tag: 'crm-' + entrada.conversa,
@@ -1020,6 +1122,116 @@
         if (window.MutationObserver) new MutationObserver(agendar).observe(layout, { attributes: true, attributeFilter: ['class'] });
     })();
 
+    // ── Responder citando uma mensagem ──────────────────────────────────────────
+    var citando = document.getElementById('crm-citando');
+    var campoCitacao = document.getElementById('crm-resposta-a');
+
+    function citar(botao) {
+        if (!citando || !campoCitacao || !texto) {
+            avisar('O prazo de resposta desta conversa acabou: não dá para responder agora.', 'erro');
+            return;
+        }
+        campoCitacao.value = botao.getAttribute('data-responder');
+        document.getElementById('crm-citando-quem').textContent = botao.getAttribute('data-quem') || '';
+        document.getElementById('crm-citando-previa').textContent = botao.getAttribute('data-previa') || '';
+        citando.hidden = false;
+        texto.focus();
+    }
+
+    function limparCitacao() {
+        if (campoCitacao) campoCitacao.value = '';
+        if (citando) citando.hidden = true;
+    }
+
+    function destacarMensagem(id) {
+        var alvo = mensagens && mensagens.querySelector('[data-mensagem="' + String(parseInt(id, 10)) + '"]');
+        if (!alvo) {
+            avisar('A mensagem citada é antiga e não está carregada nesta tela.', 'info');
+            return;
+        }
+        alvo.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        alvo.classList.remove('crm-msg--destaque');
+        void alvo.offsetWidth; // reinicia a animação
+        alvo.classList.add('crm-msg--destaque');
+        setTimeout(function () { alvo.classList.remove('crm-msg--destaque'); }, 1800);
+    }
+
+    document.addEventListener('click', function (evento) {
+        var responder = evento.target.closest('[data-responder]');
+        if (responder) {
+            citar(responder);
+            return;
+        }
+        var ir = evento.target.closest('[data-ir-mensagem]');
+        if (ir) destacarMensagem(ir.getAttribute('data-ir-mensagem'));
+    });
+    var cancelarCitacao = document.getElementById('crm-citando-cancelar');
+    if (cancelarCitacao) cancelarCitacao.addEventListener('click', function () { limparCitacao(); if (texto) texto.focus(); });
+    if (texto) {
+        texto.addEventListener('keydown', function (evento) {
+            if (evento.key === 'Escape' && !evento.defaultPrevented && citando && !citando.hidden) {
+                evento.preventDefault();
+                limparCitacao();
+            }
+        });
+    }
+
+    // No celular: arrastar o balão para a direita responde citando (como no WhatsApp).
+    if (mensagens && window.matchMedia('(hover: none)').matches) {
+        var toque = null;
+        mensagens.addEventListener('touchstart', function (evento) {
+            var balao = evento.target.closest('.crm-msg');
+            if (!balao || !balao.querySelector('[data-responder]') || evento.touches.length !== 1
+                || evento.target.closest('audio, video, button, a, .crm-reacoes')) { toque = null; return; }
+            toque = { balao: balao, x: evento.touches[0].clientX, y: evento.touches[0].clientY, dx: 0, lado: null };
+        }, { passive: true });
+        mensagens.addEventListener('touchmove', function (evento) {
+            if (!toque) return;
+            var dx = evento.touches[0].clientX - toque.x;
+            var dy = evento.touches[0].clientY - toque.y;
+            if (toque.lado === null && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) toque.lado = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+            if (toque.lado !== 'x') return;
+            toque.dx = Math.max(0, Math.min(dx, 90));
+            toque.balao.style.transform = 'translateX(' + toque.dx + 'px)';
+            toque.balao.classList.toggle('crm-msg--puxando', toque.dx >= 60);
+        }, { passive: true });
+        var soltarToque = function () {
+            if (!toque) return;
+            var balao = toque.balao;
+            var responder = toque.dx >= 60 ? balao.querySelector('[data-responder]') : null;
+            balao.style.transform = '';
+            balao.classList.remove('crm-msg--puxando');
+            toque = null;
+            if (responder) {
+                if (navigator.vibrate) navigator.vibrate(15);
+                citar(responder);
+            }
+        };
+        mensagens.addEventListener('touchend', soltarToque);
+        mensagens.addEventListener('touchcancel', soltarToque);
+    }
+
+    // ── Transferir a conversa ───────────────────────────────────────────────────
+    var transferir = document.getElementById('crm-transferir');
+    if (transferir) {
+        transferir.addEventListener('toggle', function () {
+            if (transferir.open) {
+                var escolha = transferir.querySelector('select');
+                if (escolha) escolha.focus();
+            }
+        });
+        document.addEventListener('click', function (evento) {
+            if (!transferir.open) return;
+            if (evento.target.closest('[data-fechar-transferir]') || !transferir.contains(evento.target)) transferir.open = false;
+        });
+        document.addEventListener('keydown', function (evento) {
+            if (evento.key === 'Escape' && transferir.open) {
+                transferir.open = false;
+                transferir.querySelector('summary').focus();
+            }
+        });
+    }
+
     // Funções usadas pelo crm-midia.js (fotos, figurinhas e áudios).
     window.CrmApi = {
         postar: postar,
@@ -1028,6 +1240,7 @@
         criarBalaoPendente: criarBalaoPendente,
         salvarRascunho: salvarRascunho,
         ajustarAltura: ajustarAltura,
-        atualizarContador: atualizarContador
+        atualizarContador: atualizarContador,
+        limparCitacao: limparCitacao
     };
 })();
