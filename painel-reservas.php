@@ -93,7 +93,7 @@ function renderizarLinhaReservaPainel(array $reserva, int $paginaAtual, string $
         <td><?= e($reserva['nome_cliente']) ?></td>
         <td><span class="badge badge-info"><i class="fa-solid fa-location-dot"></i><?= e($reserva['churrascaria'] ?? CHURRASCARIA_PADRAO) ?></span></td>
         <td><?= $reserva['tipo_reserva'] ? '<span class="badge badge-info"><i class="fa-solid fa-tag"></i>' . e($reserva['tipo_reserva']) . '</span>' : '-' ?></td>
-        <td><?= e($reserva['telefone']) ?></td>
+        <td><?= e($reserva['telefone']) ?> <?= function_exists('linkCrmContato') ? linkCrmContato('reserva', $reserva['id'], $reserva['telefone']) : '' ?></td>
         <td><?= $reserva['data_pedido'] ? e(date('d/m/Y', strtotime($reserva['data_pedido']))) : '-' ?></td>
         <td><?= e(date('d/m/Y', strtotime($reserva['data_reserva']))) ?></td>
         <td><?= e($diasSemana[(int) date('w', strtotime($reserva['data_reserva']))]) ?></td>
@@ -524,7 +524,7 @@ $reservas = $stmtReservas->fetchAll();
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Painel de Reservas - Churrascaria Pampulha</title>
-    <link rel="stylesheet" href="style.css?v=20261127-3">
+    <link rel="stylesheet" href="style.css?v=20261201-6">
     <?php include __DIR__ . '/pwa-head.php'; ?>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>

@@ -1,0 +1,735 @@
+<?php
+// CRM: configurações (só o desenvolvedor). Estado da conexão com a Meta, URL do webhook,
+// automações (lembrete, parabéns, botões do lembrete, fora do horário e cron), modelos do
+// WhatsApp com o mapa de variáveis, custo estimado do mês, etiquetas, respostas rápidas e o
+// simulador de mensagem recebida (para testar sem a Meta). As credenciais ficam no config.php,
+// fora da public_html: esta tela só mostra se estão preenchidas, nunca o valor.
+
+require __DIR__ . '/auth.php';
+require __DIR__ . '/../config.php';
+require_once __DIR__ . '/lib/Crm.php';
+require_once __DIR__ . '/lib/CrmTela.php';
+exigirDesenvolvedor();
+garantirTabelaClientes($pdo);
+crmGarantirTabelas($pdo);
+
+$config = crmConfig();
+
+function crmConfigAvisar(string $tipo, string $texto, string $ancora = ''): void
+{
+    $_SESSION['crm_aviso'] = ['tipo' => $tipo, 'texto' => $texto];
+    header('Location: crm-configuracoes.php' . ($ancora !== '' ? '#' . $ancora : ''));
+    exit;
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    verificarCsrf();
+    $acao = (string) ($_POST['acao'] ?? '');
+
+    if ($acao === 'testar_whatsapp') {
+        if (!crmWhatsappConfigurado()) {
+            crmConfigAvisar('erro', 'Preencha WA_PHONE_NUMBER_ID e WA_ACCESS_TOKEN no config.php.', 'conexao');
+        }
+        $info = metaWaNumeroInfo();
+        if (isset($info['erro'])) {
+            crmConfigAvisar('erro', 'WhatsApp: ' . $info['erro'], 'conexao');
+        }
+        $_SESSION['crm_teste_whatsapp'] = [
+            'numero' => (string) ($info['display_phone_number'] ?? '---'),
+            'nome' => (string) ($info['verified_name'] ?? '---'),
+            'qualidade' => (string) ($info['quality_rating'] ?? '---'),
+            'em' => crmAgora(),
+        ];
+        crmConfigAvisar('ok', 'WhatsApp conectado.', 'conexao');
+    }
+
+    if ($acao === 'testar_pagina') {
+        if (!crmPaginaConfigurada()) {
+            crmConfigAvisar('erro', 'Preencha META_PAGE_ID e META_PAGE_TOKEN no config.php.', 'conexao');
+        }
+        $info = metaPaginaInfo();
+        if (isset($info['erro'])) {
+            crmConfigAvisar('erro', 'Página: ' . $info['erro'], 'conexao');
+        }
+        $_SESSION['crm_teste_pagina'] = [
+            'nome' => (string) ($info['name'] ?? '---'),
+            'ig_id' => (string) ($info['instagram_business_account']['id'] ?? ''),
+            'ig_usuario' => (string) ($info['instagram_business_account']['username'] ?? ''),
+            'em' => crmAgora(),
+        ];
+        crmConfigAvisar('ok', 'Página conectada.', 'conexao');
+    }
+
+    if ($acao === 'assinar_pagina') {
+        $resultado = crmPaginaConfigurada() ? metaPaginaAssinarApp() : ['ok' => false, 'erro' => 'Preencha META_PAGE_ID e META_PAGE_TOKEN no config.php.'];
+        crmConfigAvisar($resultado['ok'] ? 'ok' : 'erro', $resultado['ok'] ? 'Eventos da Página assinados: mensagens e ecos vão chegar ao webhook.' : $resultado['erro'], 'conexao');
+    }
+
+    if ($acao === 'reprocessar') {
+        $ids = $pdo->query('SELECT id FROM crm_eventos WHERE processado_em IS NULL ORDER BY id LIMIT 200')->fetchAll(PDO::FETCH_COLUMN);
+        $certos = 0;
+        foreach ($ids as $eventoId) {
+            $certos += crmProcessarEventoGuardado($pdo, (int) $eventoId) ? 1 : 0;
+        }
+        crmConfigAvisar($certos === count($ids) ? 'ok' : 'erro', $certos . ' de ' . count($ids) . ' evento(s) processado(s).', 'conexao');
+    }
+
+    if ($acao === 'sincronizar_modelos') {
+        $resultado = crmSincronizarTemplates($pdo);
+        crmConfigAvisar($resultado['ok'] ? 'ok' : 'erro', $resultado['ok'] ? $resultado['total'] . ' modelo(s) sincronizado(s).' : $resultado['erro'], 'modelos');
+    }
+
+    if ($acao === 'criar_etiqueta') {
+        $nome = crmLimparTexto((string) ($_POST['nome'] ?? ''), 40);
+        $cor = preg_match('/^#[0-9a-fA-F]{6}$/', (string) ($_POST['cor'] ?? '')) ? $_POST['cor'] : '#8b2e2e';
+        if ($nome === '') {
+            crmConfigAvisar('erro', 'Informe o nome da etiqueta.', 'etiquetas');
+        }
+        $pdo->prepare('INSERT INTO crm_etiquetas (nome, cor) VALUES (?, ?) ON DUPLICATE KEY UPDATE cor = VALUES(cor)')->execute([$nome, $cor]);
+        crmConfigAvisar('ok', 'Etiqueta salva.', 'etiquetas');
+    }
+
+    if ($acao === 'excluir_etiqueta') {
+        $pdo->prepare('DELETE FROM crm_etiquetas WHERE id = ?')->execute([(int) ($_POST['id'] ?? 0)]);
+        crmConfigAvisar('ok', 'Etiqueta excluída (saiu também das conversas).', 'etiquetas');
+    }
+
+    if ($acao === 'salvar_resposta') {
+        $atalho = strtolower(preg_replace('/[^A-Za-z0-9_-]+/', '', (string) ($_POST['atalho'] ?? '')) ?? '');
+        $texto = crmLimparTexto((string) ($_POST['texto'] ?? ''), 2000);
+        if ($atalho === '' || $texto === '') {
+            crmConfigAvisar('erro', 'Informe o atalho (letras, números, - ou _) e o texto.', 'respostas');
+        }
+        $pdo->prepare('INSERT INTO crm_respostas_rapidas (atalho, texto, criado_em) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE texto = VALUES(texto)')
+            ->execute([mb_substr($atalho, 0, 30), $texto, crmAgora()]);
+        crmConfigAvisar('ok', 'Resposta rápida "/' . $atalho . '" salva.', 'respostas');
+    }
+
+    if ($acao === 'excluir_resposta') {
+        $pdo->prepare('DELETE FROM crm_respostas_rapidas WHERE id = ?')->execute([(int) ($_POST['id'] ?? 0)]);
+        crmConfigAvisar('ok', 'Resposta rápida excluída.', 'respostas');
+    }
+
+    if ($acao === 'simular') {
+        $canal = array_key_exists($_POST['canal'] ?? '', CRM_CANAIS) ? $_POST['canal'] : 'whatsapp';
+        $texto = crmLimparTexto((string) ($_POST['texto'] ?? ''), 4096);
+        $nome = crmLimparTexto((string) ($_POST['nome'] ?? ''), 200);
+        $agora = time();
+        $idMensagem = 'simulado.' . bin2hex(random_bytes(10));
+
+        if ($texto === '') {
+            crmConfigAvisar('erro', 'Escreva a mensagem simulada.', 'simulador');
+        }
+
+        if ($canal === 'whatsapp') {
+            $de = crmTelefoneParaWhatsapp((string) ($_POST['contato'] ?? ''));
+            if ($de === '') {
+                crmConfigAvisar('erro', 'Informe um telefone válido, com DDD.', 'simulador');
+            }
+            $payload = ['object' => 'whatsapp_business_account', 'entry' => [['id' => $config['wa_waba_id'] ?: '0', 'changes' => [[
+                'field' => 'messages',
+                'value' => [
+                    'messaging_product' => 'whatsapp',
+                    'metadata' => ['phone_number_id' => $config['wa_phone_number_id'] ?: 'simulado'],
+                    'contacts' => [['wa_id' => $de, 'profile' => ['name' => $nome]]],
+                    'messages' => [['id' => $idMensagem, 'from' => $de, 'timestamp' => (string) $agora, 'type' => 'text', 'text' => ['body' => $texto]]],
+                ],
+            ]]]]];
+        } else {
+            $pessoa = crmSoDigitos((string) ($_POST['contato'] ?? ''));
+            if (strlen($pessoa) < 5) {
+                $pessoa = (string) random_int(1000000000000, 9999999999999);
+            }
+            $entrada = $canal === 'messenger' ? ($config['page_id'] ?: '1000000000') : ($config['ig_id'] ?: '1000000001');
+            $payload = ['object' => $canal === 'messenger' ? 'page' : 'instagram', 'entry' => [['id' => $entrada, 'time' => $agora * 1000, 'messaging' => [[
+                'sender' => ['id' => $pessoa],
+                'recipient' => ['id' => $entrada],
+                'timestamp' => $agora * 1000,
+                'message' => ['mid' => $idMensagem, 'text' => $texto],
+            ]]]]];
+        }
+
+        crmProcessarPayload($pdo, $payload);
+        $stmt = $pdo->prepare('SELECT conversa_id FROM crm_mensagens WHERE meta_id_hash = ?');
+        $stmt->execute([crmHashMetaId($canal, $idMensagem)]);
+        $conversaId = (int) $stmt->fetchColumn();
+
+        if ($conversaId > 0 && $nome !== '' && $canal !== 'whatsapp') {
+            $pdo->prepare("UPDATE crm_conversas SET nome_contato = ? WHERE id = ? AND nome_contato = ''")->execute([$nome, $conversaId]);
+        }
+
+        $_SESSION['crm_aviso'] = ['tipo' => 'ok', 'texto' => 'Mensagem simulada recebida.'];
+        header('Location: crm.php' . ($conversaId > 0 ? '?c=' . $conversaId : ''));
+        exit;
+    }
+
+    if ($acao === 'apagar_simuladas') {
+        $apagadas = $pdo->exec(
+            "DELETE FROM crm_conversas WHERE id IN (SELECT conversa_id FROM (
+                SELECT conversa_id FROM crm_mensagens GROUP BY conversa_id
+                HAVING SUM(meta_id LIKE 'simulado.%' OR status = 'simulada') > 0
+                   AND SUM(meta_id IS NOT NULL AND meta_id NOT LIKE 'simulado.%') = 0
+             ) AS simuladas)"
+        );
+        crmConfigAvisar('ok', (int) $apagadas . ' conversa(s) de teste apagada(s).', 'simulador');
+    }
+
+    if ($acao === 'salvar_automacoes') {
+        $valores = [];
+        foreach (['lembrete', 'aniversario', 'confirmacao', 'retomar'] as $finalidade) {
+            $id = (int) ($_POST['modelo_' . $finalidade] ?? 0);
+            $template = $id > 0 ? crmBuscarTemplate($pdo, $id) : null;
+            $valores['modelo_' . $finalidade] = $template !== null ? (string) $template['id'] : '';
+        }
+        foreach (['auto_lembrete', 'auto_aniversario', 'auto_confirmar_botao', 'auto_cancelar_botao', 'ausencia_ativa'] as $chave) {
+            $valores[$chave] = !empty($_POST[$chave]) ? '1' : '0';
+        }
+        $valores['auto_lembrete_hora'] = crmHoraValida((string) ($_POST['auto_lembrete_hora'] ?? '')) ?? '10:00';
+        $valores['auto_aniversario_hora'] = crmHoraValida((string) ($_POST['auto_aniversario_hora'] ?? '')) ?? '09:00';
+        $valores['auto_lembrete_dias'] = (string) max(0, min(3, (int) ($_POST['auto_lembrete_dias'] ?? 1)));
+        foreach (['texto_confirmado', 'texto_cancelamento', 'texto_reserva_criada', 'ausencia_texto'] as $chave) {
+            $texto = crmLimparTexto((string) ($_POST[$chave] ?? ''), 1000);
+            $valores[$chave] = $texto !== '' ? $texto : CRM_AJUSTES_PADRAO[$chave];
+        }
+        $horarios = [];
+        for ($dia = 0; $dia < 7; $dia++) {
+            $horarios[$dia] = [
+                'aberto' => !empty($_POST['aberto'][$dia]),
+                'de' => crmHoraValida((string) ($_POST['de'][$dia] ?? '')) ?? '11:00',
+                'ate' => crmHoraValida((string) ($_POST['ate'][$dia] ?? '')) ?? '23:00',
+            ];
+        }
+        $valores['horarios'] = json_encode($horarios);
+
+        if ($valores['auto_lembrete'] === '1' && $valores['modelo_lembrete'] === '') {
+            crmConfigAvisar('erro', 'Para ligar o lembrete automático, escolha o modelo de lembrete.', 'automacoes');
+        }
+        if ($valores['auto_aniversario'] === '1' && $valores['modelo_aniversario'] === '') {
+            crmConfigAvisar('erro', 'Para ligar o parabéns automático, escolha o modelo de aniversário.', 'automacoes');
+        }
+
+        crmSalvarAjustes($pdo, $valores);
+        Logger::audit('crm_automacoes_salvas', [
+            'auto_lembrete' => $valores['auto_lembrete'],
+            'auto_aniversario' => $valores['auto_aniversario'],
+            'ausencia_ativa' => $valores['ausencia_ativa'],
+            'auto_confirmar_botao' => $valores['auto_confirmar_botao'],
+            'auto_cancelar_botao' => $valores['auto_cancelar_botao'],
+        ]);
+        crmConfigAvisar('ok', 'Automações salvas.', 'automacoes');
+    }
+
+    if ($acao === 'rodar_automacoes') {
+        @set_time_limit(90);
+        $linhas = crmRodarAutomacoes($pdo, 40.0);
+        crmConfigAvisar('ok', 'Automações: ' . implode(' ', $linhas), 'automacoes');
+    }
+
+    if ($acao === 'salvar_mapa') {
+        $template = crmBuscarTemplate($pdo, (int) ($_POST['template_id'] ?? 0));
+        if ($template === null) {
+            crmConfigAvisar('erro', 'Modelo não encontrado.', 'modelos');
+        }
+        $mapa = [];
+        for ($i = 0; $i < (int) $template['variaveis']; $i++) {
+            $fonteVariavel = (string) ($_POST['mapa'][$i]['fonte'] ?? '');
+            $mapa[] = [
+                'fonte' => array_key_exists($fonteVariavel, CRM_FONTES_VARIAVEL) ? $fonteVariavel : '',
+                'texto' => crmVariavelTemplate((string) ($_POST['mapa'][$i]['texto'] ?? '')),
+            ];
+        }
+        $pdo->prepare('UPDATE crm_templates SET mapa_variaveis = ? WHERE id = ?')->execute([json_encode($mapa, JSON_UNESCAPED_UNICODE), $template['id']]);
+        crmConfigAvisar('ok', 'Variáveis do modelo "' . $template['nome'] . '" salvas.', 'modelo-' . (int) $template['id']);
+    }
+
+    if ($acao === 'criar_exemplos') {
+        if (crmWhatsappConfigurado()) {
+            crmConfigAvisar('erro', 'Com o WhatsApp conectado, use os modelos reais (Sincronizar modelos).', 'modelos');
+        }
+        $criados = crmCriarModelosExemplo($pdo);
+        crmConfigAvisar('ok', $criados . ' modelo(s) de exemplo criado(s) e escolhido(s) nas automações. Eles somem ao sincronizar com a Meta.', 'modelos');
+    }
+
+    if ($acao === 'sugerir_respostas') {
+        $sugestoes = [
+            'ola' => '{saudacao}, {nome}! Aqui é da {churrascaria}. Como posso ajudar?',
+            'reserva' => 'Para reservar, me envie: o dia, o horário e quantas pessoas. Se for aniversário ou comemoração, me conte também!',
+            'confirmada' => 'Prontinho, {nome}! Sua reserva está confirmada: {proxima_reserva}. Até lá!',
+            'aguarde' => 'Só um instante, {nome}, já te respondo.',
+            'aniversario' => 'Feliz aniversário, {nome}! Venha comemorar com a gente na {churrascaria}.',
+            'obrigado' => 'Nós que agradecemos, {nome}! Qualquer coisa, é só chamar por aqui.',
+        ];
+        $inserir = $pdo->prepare('INSERT IGNORE INTO crm_respostas_rapidas (atalho, texto, criado_em) VALUES (?, ?, ?)');
+        $criadas = 0;
+        foreach ($sugestoes as $atalho => $texto) {
+            $inserir->execute([$atalho, $texto, crmAgora()]);
+            $criadas += $inserir->rowCount();
+        }
+        crmConfigAvisar('ok', $criadas . ' resposta(s) sugerida(s) adicionada(s). As que já existiam com o mesmo atalho ficaram como estavam.', 'respostas');
+    }
+
+    crmConfigAvisar('erro', 'Ação desconhecida.');
+}
+
+$aviso = $_SESSION['crm_aviso'] ?? null;
+unset($_SESSION['crm_aviso']);
+$testeWhatsapp = $_SESSION['crm_teste_whatsapp'] ?? null;
+$testePagina = $_SESSION['crm_teste_pagina'] ?? null;
+
+$esquema = !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off' ? 'https' : 'http';
+$caminhoBase = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '/')), '/');
+$urlWebhook = $esquema . '://' . ($_SERVER['HTTP_HOST'] ?? 'SEU-DOMINIO') . $caminhoBase . '/webhook-meta.php';
+$webhookLocal = $esquema !== 'https' || preg_match('/^(localhost|127\.|\[::1\])/', (string) ($_SERVER['HTTP_HOST'] ?? ''));
+
+$ultimoEvento = $pdo->query('SELECT MAX(recebido_em) FROM crm_eventos')->fetchColumn() ?: null;
+$eventosPendentes = (int) $pdo->query('SELECT COUNT(*) FROM crm_eventos WHERE processado_em IS NULL')->fetchColumn();
+$modelos = $pdo->query('SELECT * FROM crm_templates ORDER BY status, nome, idioma')->fetchAll(PDO::FETCH_ASSOC);
+$etiquetas = $pdo->query('SELECT e.*, (SELECT COUNT(*) FROM crm_conversa_etiquetas ce WHERE ce.etiqueta_id = e.id) AS usos FROM crm_etiquetas e ORDER BY nome')->fetchAll(PDO::FETCH_ASSOC);
+$respostas = $pdo->query('SELECT * FROM crm_respostas_rapidas ORDER BY atalho')->fetchAll(PDO::FETCH_ASSOC);
+$ajustes = crmAjustes($pdo);
+$horarios = crmHorarios($pdo);
+$aprovados = array_values(array_filter($modelos, fn ($modelo) => $modelo['status'] === 'APPROVED' && $modelo['suportado']));
+$caminhoCron = str_replace('\\', '/', __DIR__) . '/crm-cron.php';
+$abertoAgora = crmAbertoEm($horarios, new DateTime('now', new DateTimeZone(CRM_FUSO)));
+
+$fuso = new DateTimeZone(CRM_FUSO);
+$mesesOpcoes = [];
+for ($i = 0; $i < 12; $i++) {
+    $data = (new DateTime('first day of this month', $fuso))->modify('-' . $i . ' months');
+    $mesesOpcoes[$data->format('Y-m')] = $data->format('m/Y');
+}
+$mesCusto = array_key_exists($_GET['mes'] ?? '', $mesesOpcoes) ? $_GET['mes'] : array_key_first($mesesOpcoes);
+$custo = crmCustoMes($pdo, $mesCusto);
+
+$checagens = [
+    ['META_APP_SECRET (assinatura do webhook)', $config['app_secret'] !== '', crmMascarar($config['app_secret'])],
+    ['META_VERIFY_TOKEN (verificação do webhook)', $config['verify_token'] !== '', crmMascarar($config['verify_token'])],
+    ['WA_PHONE_NUMBER_ID (número do WhatsApp)', $config['wa_phone_number_id'] !== '', $config['wa_phone_number_id']],
+    ['WA_WABA_ID (conta do WhatsApp, para os modelos)', $config['wa_waba_id'] !== '', $config['wa_waba_id']],
+    ['WA_ACCESS_TOKEN (token do WhatsApp)', $config['wa_token'] !== '', crmMascarar($config['wa_token'])],
+    ['META_PAGE_ID (Página do Facebook)', $config['page_id'] !== '', $config['page_id']],
+    ['META_PAGE_TOKEN (token da Página)', $config['page_token'] !== '', crmMascarar($config['page_token'])],
+    ['META_IG_ID (Instagram profissional)', $config['ig_id'] !== '', $config['ig_id']],
+];
+
+function crmDinheiro(float $valor): string
+{
+    return 'R$ ' . number_format($valor, 2, ',', '.');
+}
+?>
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CRM: configurações - Churrascaria Pampulha</title>
+    <link rel="stylesheet" href="style.css?v=20261201-6">
+    <?php include __DIR__ . '/pwa-head.php'; ?>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body>
+    <?php include __DIR__ . '/menu-funcionario.php'; ?>
+
+    <section class="painel-reservas<?= temaCasaraoAtivo() ? ' painel-reservas--casarao' : '' ?>">
+        <div class="container crm-config">
+            <div class="crm-topo">
+                <?= crmTelaNavegacao('crm-configuracoes.php') ?>
+            </div>
+            <div class="panel-header">
+                <div class="panel-header-icon"><i class="fa-solid fa-gear"></i></div>
+                <div>
+                    <h2>CRM: configurações <span class="badge badge-info">Desenvolvedor</span></h2>
+                    <p>Conexão com a Meta, automações, modelos, custo, etiquetas, respostas rápidas e simulador.</p>
+                </div>
+            </div>
+            <nav class="crm-sumario" aria-label="Seções">
+                <a href="#conexao">Conexão</a><a href="#automacoes">Automações</a><a href="#modelos">Modelos</a><a href="#custo">Custo</a>
+                <a href="#etiquetas">Etiquetas</a><a href="#respostas">Respostas rápidas</a><a href="#simulador">Simulador</a>
+            </nav>
+
+            <?php if ($aviso !== null): ?>
+                <p class="crm-faixa crm-faixa--<?= $aviso['tipo'] === 'ok' ? 'ok' : 'erro' ?>" role="status"><i class="fa-solid <?= $aviso['tipo'] === 'ok' ? 'fa-circle-check' : 'fa-triangle-exclamation' ?>"></i> <?= e($aviso['texto']) ?></p>
+            <?php endif; ?>
+
+            <div class="reserva-form-card" id="conexao">
+                <div class="card-header-bar"><i class="fa-solid fa-plug"></i><h3>Conexão com a Meta</h3></div>
+                <?php if (!crmWhatsappConfigurado() && !crmPaginaConfigurada()): ?>
+                    <p class="crm-faixa crm-faixa--aviso"><i class="fa-solid fa-flask"></i> <strong>Modo de teste:</strong> nenhuma credencial preenchida. O CRM funciona, mas nada sai para a Meta (os envios ficam como "simulada"). O passo a passo para conectar está no README, seção "CRM".</p>
+                <?php endif; ?>
+                <p class="crm-ajuda">As credenciais ficam no <code>config.php</code> (fora da <code>public_html</code>), nunca no banco nem nesta tela. Aqui aparece só se estão preenchidas e o fim de cada segredo.</p>
+                <div class="crm-tabela-rolagem"><table class="crm-tabela">
+                    <thead><tr><th>Item do config.php</th><th>Situação</th><th>Valor</th></tr></thead>
+                    <tbody>
+                        <?php foreach ($checagens as [$rotulo, $ok, $valor]): ?>
+                            <tr>
+                                <td><?= e($rotulo) ?></td>
+                                <td><?= $ok ? '<span class="crm-selo crm-selo--verde"><i class="fa-solid fa-circle-check"></i> Preenchido</span>' : '<span class="crm-selo crm-selo--ambar"><i class="fa-solid fa-circle-minus"></i> Falta</span>' ?></td>
+                                <td><code><?= e($ok ? $valor : '---') ?></code></td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table></div>
+
+                <div class="crm-config-grade">
+                    <div>
+                        <h4><i class="fa-brands fa-whatsapp"></i> WhatsApp</h4>
+                        <?php if ($testeWhatsapp !== null): ?>
+                            <p class="crm-ajuda">Último teste (<?= e(crmFormatarDataHora($testeWhatsapp['em'])) ?>): <strong><?= e($testeWhatsapp['nome']) ?></strong> · <?= e($testeWhatsapp['numero']) ?> · qualidade <?= e($testeWhatsapp['qualidade']) ?></p>
+                        <?php endif; ?>
+                        <form method="POST" action="crm-configuracoes.php">
+                            <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
+                            <input type="hidden" name="acao" value="testar_whatsapp">
+                            <button type="submit" class="btn btn-outline btn-sm"><i class="fa-solid fa-vial"></i>Testar conexão</button>
+                        </form>
+                    </div>
+                    <div>
+                        <h4><i class="fa-brands fa-facebook-messenger"></i> Messenger e <i class="fa-brands fa-instagram"></i> Instagram</h4>
+                        <?php if ($testePagina !== null): ?>
+                            <p class="crm-ajuda">Último teste (<?= e(crmFormatarDataHora($testePagina['em'])) ?>): Página <strong><?= e($testePagina['nome']) ?></strong>
+                                <?= $testePagina['ig_id'] !== '' ? ' · Instagram @' . e($testePagina['ig_usuario']) . ' (ID ' . e($testePagina['ig_id']) . ', coloque em META_IG_ID)' : ' · nenhum Instagram profissional ligado à Página' ?></p>
+                        <?php endif; ?>
+                        <div class="crm-botoes">
+                            <form method="POST" action="crm-configuracoes.php">
+                                <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
+                                <input type="hidden" name="acao" value="testar_pagina">
+                                <button type="submit" class="btn btn-outline btn-sm"><i class="fa-solid fa-vial"></i>Testar conexão</button>
+                            </form>
+                            <form method="POST" action="crm-configuracoes.php">
+                                <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
+                                <input type="hidden" name="acao" value="assinar_pagina">
+                                <button type="submit" class="btn btn-outline btn-sm"><i class="fa-solid fa-bell"></i>Assinar eventos da Página</button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+
+                <h4><i class="fa-solid fa-link"></i> Webhook</h4>
+                <p class="crm-ajuda">Cadastre esta URL no app da Meta (WhatsApp → Configuração e Messenger/Instagram → Webhooks), com o mesmo token de verificação do <code>META_VERIFY_TOKEN</code>. Campos a assinar: <code>messages</code> (WhatsApp) e <code>messages</code> + <code>message_echoes</code> (Página e Instagram).</p>
+                <div class="crm-copiar">
+                    <input type="text" readonly value="<?= e($urlWebhook) ?>" id="crm-url-webhook" aria-label="URL do webhook">
+                    <button type="button" class="btn btn-outline btn-sm" onclick="navigator.clipboard.writeText(document.getElementById('crm-url-webhook').value); this.textContent = 'Copiado';">Copiar</button>
+                </div>
+                <?php if ($webhookLocal): ?>
+                    <p class="crm-faixa crm-faixa--aviso"><i class="fa-solid fa-triangle-exclamation"></i> Este endereço é local ou sem HTTPS: a Meta só chama endereços públicos com HTTPS (o domínio na Hostinger).</p>
+                <?php endif; ?>
+                <p class="crm-ajuda">Último evento recebido: <strong><?= e(crmFormatarDataHora($ultimoEvento)) ?></strong> · Eventos com erro ou pendentes: <strong><?= $eventosPendentes ?></strong></p>
+                <?php if ($eventosPendentes > 0): ?>
+                    <form method="POST" action="crm-configuracoes.php">
+                        <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
+                        <input type="hidden" name="acao" value="reprocessar">
+                        <button type="submit" class="btn btn-outline btn-sm"><i class="fa-solid fa-rotate"></i>Reprocessar eventos</button>
+                    </form>
+                <?php endif; ?>
+            </div>
+
+            <div class="reserva-form-card" id="automacoes">
+                <div class="card-header-bar"><i class="fa-solid fa-robot"></i><h3>Automações</h3></div>
+                <p class="crm-ajuda">Tudo começa <strong>desligado</strong>. Lembrete e parabéns automáticos precisam do <strong>cron</strong> (veja abaixo); a resposta de fora do horário e os botões do lembrete funcionam sozinhos, no webhook. Variáveis nos textos: <code>{nome}</code> (primeiro nome), <code>{nome_completo}</code>, <code>{saudacao}</code>, <code>{churrascaria}</code>, <code>{proxima_reserva}</code>, <code>{data_reserva}</code>, <code>{hora_reserva}</code>, <code>{pessoas}</code>.</p>
+                <form method="POST" action="crm-configuracoes.php" class="crm-form crm-automacoes">
+                    <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
+                    <input type="hidden" name="acao" value="salvar_automacoes">
+
+                    <h4><i class="fa-solid fa-file-lines"></i> Modelo de cada finalidade</h4>
+                    <div class="crm-config-grade">
+                        <?php
+                        $finalidades = [
+                            'lembrete' => ['Lembrete de reserva', 'Com botões "Confirmar"/"Cancelar" (resposta rápida), o cliente confirma com um toque.'],
+                            'aniversario' => ['Parabéns de aniversário', 'Com oferta, a Meta cobra como marketing.'],
+                            'confirmacao' => ['Confirmação de reserva', 'Sai quando a reserva é criada no CRM depois do prazo de 24 h.'],
+                            'retomar' => ['Retomar conversa', 'Atalho "Retomar" na conversa que passou das 24 h.'],
+                        ];
+                        ?>
+                        <?php foreach ($finalidades as $finalidade => [$rotuloFinalidade, $ajudaFinalidade]): ?>
+                            <label class="crm-campo"><span><?= e($rotuloFinalidade) ?></span>
+                                <select name="modelo_<?= e($finalidade) ?>">
+                                    <option value="">Nenhum</option>
+                                    <?php foreach ($aprovados as $modelo): ?>
+                                        <option value="<?= (int) $modelo['id'] ?>"<?= $ajustes['modelo_' . $finalidade] === (string) $modelo['id'] ? ' selected' : '' ?>><?= e($modelo['nome'] . ' · ' . (CRM_CATEGORIAS_TEMPLATE[$modelo['categoria']] ?? $modelo['categoria']) . ($modelo['exemplo'] ? ' · exemplo' : '')) ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                                <small><?= e($ajudaFinalidade) ?></small></label>
+                        <?php endforeach; ?>
+                    </div>
+
+                    <h4><i class="fa-solid fa-bell"></i> Lembrete automático das reservas</h4>
+                    <div class="crm-form--linha">
+                        <label class="crm-interruptor"><input type="checkbox" name="auto_lembrete" value="1"<?= $ajustes['auto_lembrete'] === '1' ? ' checked' : '' ?>><span>Ligado</span></label>
+                        <label class="crm-campo crm-campo--curto"><span>Mandar às</span><input type="time" name="auto_lembrete_hora" value="<?= e(crmHoraValida($ajustes['auto_lembrete_hora']) ?? '10:00') ?>"></label>
+                        <label class="crm-campo crm-campo--curto"><span>Reservas de</span>
+                            <select name="auto_lembrete_dias">
+                                <?php foreach ([0 => 'hoje', 1 => 'amanhã', 2 => 'daqui a 2 dias', 3 => 'daqui a 3 dias'] as $dias => $rotuloDias): ?>
+                                    <option value="<?= $dias ?>"<?= (int) $ajustes['auto_lembrete_dias'] === $dias ? ' selected' : '' ?>><?= e($rotuloDias) ?></option>
+                                <?php endforeach; ?>
+                            </select></label>
+                    </div>
+                    <p class="crm-ajuda">Só para reservas ativas com confirmação <strong>pendente</strong>, um lembrete por reserva (se a data mudar, pode sair outro). Quem pediu para sair nunca recebe.</p>
+
+                    <h4><i class="fa-solid fa-cake-candles"></i> Parabéns automático</h4>
+                    <div class="crm-form--linha">
+                        <label class="crm-interruptor"><input type="checkbox" name="auto_aniversario" value="1"<?= $ajustes['auto_aniversario'] === '1' ? ' checked' : '' ?>><span>Ligado</span></label>
+                        <label class="crm-campo crm-campo--curto"><span>Mandar às</span><input type="time" name="auto_aniversario_hora" value="<?= e(crmHoraValida($ajustes['auto_aniversario_hora']) ?? '09:00') ?>"></label>
+                    </div>
+                    <p class="crm-ajuda">No dia do aniversário, para os clientes com data de nascimento e telefone. Um parabéns por cliente por ano.</p>
+
+                    <h4><i class="fa-solid fa-hand-pointer"></i> Botões do lembrete</h4>
+                    <label class="crm-interruptor"><input type="checkbox" name="auto_confirmar_botao" value="1"<?= $ajustes['auto_confirmar_botao'] === '1' ? ' checked' : '' ?>><span>"Confirmar" confirma a reserva sozinho (fica "Confirmado" no painel e no histórico de alterações)</span></label>
+                    <label class="crm-campo"><span>Resposta automática ao confirmar (vazio = sem resposta)</span>
+                        <textarea name="texto_confirmado" rows="2" maxlength="1000"><?= e($ajustes['texto_confirmado']) ?></textarea></label>
+                    <label class="crm-interruptor"><input type="checkbox" name="auto_cancelar_botao" value="1"<?= $ajustes['auto_cancelar_botao'] === '1' ? ' checked' : '' ?>><span>"Cancelar" cancela a reserva sozinho (desligado: a equipe recebe um alerta na conversa e cancela com um clique)</span></label>
+                    <label class="crm-campo"><span>Resposta automática ao pedido de cancelamento</span>
+                        <textarea name="texto_cancelamento" rows="2" maxlength="1000"><?= e($ajustes['texto_cancelamento']) ?></textarea></label>
+
+                    <h4><i class="fa-solid fa-calendar-plus"></i> Reserva criada pelo CRM</h4>
+                    <label class="crm-campo"><span>Mensagem ao cliente (dentro das 24 h; depois disso sai o modelo de confirmação)</span>
+                        <textarea name="texto_reserva_criada" rows="2" maxlength="1000"><?= e($ajustes['texto_reserva_criada']) ?></textarea></label>
+
+                    <h4><i class="fa-solid fa-moon"></i> Fora do horário de atendimento
+                        <?= $abertoAgora ? '<span class="crm-selo crm-selo--verde">aberto agora</span>' : '<span class="crm-selo crm-selo--cinza">fechado agora</span>' ?></h4>
+                    <label class="crm-interruptor"><input type="checkbox" name="ausencia_ativa" value="1"<?= $ajustes['ausencia_ativa'] === '1' ? ' checked' : '' ?>><span>Responder sozinho quando alguém escrever fora do horário (uma vez por período fechado; WhatsApp, Messenger e Instagram)</span></label>
+                    <label class="crm-campo"><span>Mensagem</span>
+                        <textarea name="ausencia_texto" rows="3" maxlength="1000"><?= e($ajustes['ausencia_texto']) ?></textarea></label>
+                    <div class="crm-tabela-rolagem">
+                        <table class="crm-tabela crm-horarios">
+                            <thead><tr><th>Dia</th><th>Abre?</th><th>Das</th><th>Até</th></tr></thead>
+                            <tbody>
+                                <?php foreach ([1, 2, 3, 4, 5, 6, 0] as $dia): ?>
+                                    <tr>
+                                        <td><?= e(mb_convert_case(CRM_DIAS_SEMANA[$dia], MB_CASE_TITLE, 'UTF-8')) ?></td>
+                                        <td><input type="checkbox" name="aberto[<?= $dia ?>]" value="1" aria-label="Abre na <?= e(CRM_DIAS_SEMANA[$dia]) ?>"<?= $horarios[$dia]['aberto'] ? ' checked' : '' ?>></td>
+                                        <td><input type="time" name="de[<?= $dia ?>]" value="<?= e($horarios[$dia]['de']) ?>" aria-label="Abre às"></td>
+                                        <td><input type="time" name="ate[<?= $dia ?>]" value="<?= e($horarios[$dia]['ate']) ?>" aria-label="Fecha às"></td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                    <p class="crm-ajuda">Horário que passa da meia-noite vale (ex.: das 18:00 até 01:00). Fora do horário a conversa continua em "Aguardando" para alguém responder quando abrir.</p>
+
+                    <button type="submit" class="btn btn-primary btn-sm"><i class="fa-solid fa-floppy-disk"></i>Salvar automações</button>
+                </form>
+
+                <h4><i class="fa-solid fa-clock"></i> Cron (lembrete e parabéns automáticos, fila de envios)</h4>
+                <p class="crm-ajuda">Última execução: <strong><?= e(crmFormatarDataHora($ajustes['cron_ultima_execucao'] !== '' ? $ajustes['cron_ultima_execucao'] : null)) ?></strong><?= $ajustes['cron_ultimo_resumo'] !== '' ? ' · ' . e($ajustes['cron_ultimo_resumo']) : '' ?></p>
+                <p class="crm-ajuda">Na Hostinger: hPanel → Avançado → <strong>Cron Jobs</strong> → "Comando personalizado", a cada 15 minutos (<code>*/15 * * * *</code>), com o comando:</p>
+                <div class="crm-copiar">
+                    <input type="text" readonly value="<?= e('php ' . $caminhoCron) ?>" id="crm-comando-cron" aria-label="Comando do cron">
+                    <button type="button" class="btn btn-outline btn-sm" onclick="navigator.clipboard.writeText(document.getElementById('crm-comando-cron').value); this.textContent = 'Copiado';">Copiar</button>
+                </div>
+                <form method="POST" action="crm-configuracoes.php">
+                    <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
+                    <input type="hidden" name="acao" value="rodar_automacoes">
+                    <button type="submit" class="btn btn-outline btn-sm"><i class="fa-solid fa-play"></i>Rodar automações agora</button>
+                </form>
+            </div>
+
+            <div class="reserva-form-card" id="modelos">
+                <div class="card-header-bar"><i class="fa-solid fa-file-lines"></i><h3>Modelos do WhatsApp (templates)</h3></div>
+                <p class="crm-ajuda">Os modelos são criados e aprovados no Gerenciador do WhatsApp da Meta. Aqui se sincroniza a lista e se diz <strong>de onde vem cada variável</strong> (<code>{{1}}</code> = primeiro nome, <code>{{2}}</code> = dia da reserva...), para o CRM preencher sozinho nos lembretes, parabéns e campanhas. Modelos com cabeçalho de mídia, variáveis nomeadas ou botão dinâmico aparecem como "não suportado". Textos sugeridos para criar na Meta: README, seção CRM.</p>
+                <div class="crm-botoes">
+                    <form method="POST" action="crm-configuracoes.php">
+                        <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
+                        <input type="hidden" name="acao" value="sincronizar_modelos">
+                        <button type="submit" class="btn btn-outline btn-sm"><i class="fa-solid fa-rotate"></i>Sincronizar modelos</button>
+                    </form>
+                    <?php if (!crmWhatsappConfigurado()): ?>
+                        <form method="POST" action="crm-configuracoes.php">
+                            <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
+                            <input type="hidden" name="acao" value="criar_exemplos">
+                            <button type="submit" class="btn btn-outline btn-sm"><i class="fa-solid fa-flask"></i>Criar modelos de exemplo (modo de teste)</button>
+                        </form>
+                    <?php endif; ?>
+                </div>
+                <?php if ($modelos === []): ?>
+                    <p class="crm-vazio">Nenhum modelo sincronizado.</p>
+                <?php else: ?>
+                    <div class="crm-tabela-rolagem">
+                        <table class="crm-tabela">
+                            <thead><tr><th>Nome</th><th>Categoria</th><th>Situação</th><th>Texto e botões</th><th>Variáveis</th></tr></thead>
+                            <tbody>
+                                <?php foreach ($modelos as $modelo): ?>
+                                    <tr id="modelo-<?= (int) $modelo['id'] ?>">
+                                        <td><strong><?= e($modelo['nome']) ?></strong><br><span class="crm-ajuda"><?= e($modelo['idioma']) ?></span>
+                                            <?= $modelo['exemplo'] ? '<br><span class="crm-selo crm-selo--cinza">exemplo</span>' : '' ?></td>
+                                        <td><?= e(CRM_CATEGORIAS_TEMPLATE[$modelo['categoria']] ?? $modelo['categoria']) ?></td>
+                                        <td>
+                                            <?= $modelo['status'] === 'APPROVED' ? '<span class="crm-selo crm-selo--verde">Aprovado</span>' : '<span class="crm-selo crm-selo--ambar">' . e($modelo['status']) . '</span>' ?>
+                                            <?= !$modelo['suportado'] ? '<br><span class="crm-selo crm-selo--cinza">Não suportado: ' . e($modelo['motivo']) . '</span>' : '' ?>
+                                        </td>
+                                        <td class="crm-tabela-texto"><?= nl2br(e($modelo['corpo'])) ?>
+                                            <?php $botoesModelo = crmBotoesTemplate($modelo); ?>
+                                            <?php if ($botoesModelo !== []): ?>
+                                                <div class="crm-msg-botoes"><?php foreach ($botoesModelo as $botao): ?><span class="crm-msg-botao"><?= e($botao['texto']) ?></span><?php endforeach; ?></div>
+                                            <?php endif; ?>
+                                        </td>
+                                        <td class="crm-mapa-celula">
+                                            <?php if ((int) $modelo['variaveis'] === 0): ?>
+                                                <span class="crm-ajuda">Sem variáveis</span>
+                                            <?php else: ?>
+                                                <form method="POST" action="crm-configuracoes.php" class="crm-mapa-variaveis">
+                                                    <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
+                                                    <input type="hidden" name="acao" value="salvar_mapa">
+                                                    <input type="hidden" name="template_id" value="<?= (int) $modelo['id'] ?>">
+                                                    <?php foreach (crmMapaVariaveis($modelo) as $indice => $item): ?>
+                                                        <div class="crm-mapa-linha">
+                                                            <span>{{<?= $indice + 1 ?>}}</span>
+                                                            <select name="mapa[<?= $indice ?>][fonte]" data-mapa-fonte aria-label="De onde vem a variável <?= $indice + 1 ?>">
+                                                                <?php foreach (CRM_FONTES_VARIAVEL as $valorFonte => $rotuloFonte): ?>
+                                                                    <option value="<?= e($valorFonte) ?>"<?= $item['fonte'] === $valorFonte ? ' selected' : '' ?>><?= e($rotuloFonte) ?></option>
+                                                                <?php endforeach; ?>
+                                                            </select>
+                                                            <input type="text" name="mapa[<?= $indice ?>][texto]" value="<?= e($item['texto']) ?>" maxlength="300" placeholder="Texto fixo" data-mapa-texto<?= $item['fonte'] !== 'fixo' ? ' hidden' : '' ?>>
+                                                        </div>
+                                                    <?php endforeach; ?>
+                                                    <button type="submit" class="btn btn-outline btn-sm">Salvar variáveis</button>
+                                                </form>
+                                            <?php endif; ?>
+                                        </td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                <?php endif; ?>
+            </div>
+
+            <div class="reserva-form-card" id="custo">
+                <div class="card-header-bar"><i class="fa-solid fa-sack-dollar"></i><h3>Custo estimado do WhatsApp</h3></div>
+                <form method="GET" action="crm-configuracoes.php#custo" class="crm-form--linha">
+                    <label class="crm-campo"><span>Mês</span>
+                        <select name="mes" onchange="this.form.submit()">
+                            <?php foreach ($mesesOpcoes as $valorMes => $rotuloMes): ?>
+                                <option value="<?= e($valorMes) ?>"<?= $valorMes === $mesCusto ? ' selected' : '' ?>><?= e($rotuloMes) ?></option>
+                            <?php endforeach; ?>
+                        </select></label>
+                </form>
+                <div class="crm-tabela-rolagem"><table class="crm-tabela">
+                    <thead><tr><th>Tipo</th><th>Cobradas</th><th>Grátis</th><th>Preço (R$)</th><th>Custo</th></tr></thead>
+                    <tbody>
+                        <tr><td>Respostas dentro de 24 h</td><td>---</td><td><?= $custo['respostas_gratis'] ?></td><td>grátis</td><td><?= crmDinheiro(0) ?></td></tr>
+                        <?php foreach ($custo['linhas'] as $linha): ?>
+                            <tr><td>Modelo de <?= e($linha['categoria']) ?></td><td><?= $linha['cobradas'] ?></td><td><?= $linha['gratis'] ?></td><td><?= e(number_format($linha['preco'], 4, ',', '.')) ?></td><td><?= crmDinheiro($linha['custo']) ?></td></tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                    <tfoot>
+                        <tr><th colspan="4">Total estimado</th><th><?= crmDinheiro($custo['total']) ?></th></tr>
+                        <tr><th colspan="4">Com IOF de <?= e(number_format($config['iof'] * 100, 1, ',', '')) ?>% (cobrança em dólar no cartão)</th><th><?= crmDinheiro($custo['total_com_iof']) ?></th></tr>
+                    </tfoot>
+                </table></div>
+                <p class="crm-ajuda">Estimativa com dólar a R$ <?= e(number_format($config['dolar'], 2, ',', '.')) ?> e os preços da tabela da Meta para o Brasil configurados no <code>config.php</code> (<code>CRM_PRECO_*_USD</code>). Modelo de utilidade enviado dentro das 24 h não é cobrado. Mensagens simuladas e que falharam não entram. Messenger e Instagram são grátis. Confira sempre a fatura real no Gerenciador de Negócios da Meta.</p>
+            </div>
+
+            <div class="reserva-form-card" id="etiquetas">
+                <div class="card-header-bar"><i class="fa-solid fa-tags"></i><h3>Etiquetas</h3></div>
+                <form method="POST" action="crm-configuracoes.php" class="crm-form--linha">
+                    <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
+                    <input type="hidden" name="acao" value="criar_etiqueta">
+                    <label class="crm-campo"><span>Nome</span><input type="text" name="nome" maxlength="40" required placeholder="Ex.: Evento"></label>
+                    <label class="crm-campo crm-campo--cor"><span>Cor</span><input type="color" name="cor" value="#8b2e2e"></label>
+                    <button type="submit" class="btn btn-primary btn-sm"><i class="fa-solid fa-plus"></i>Salvar etiqueta</button>
+                </form>
+                <?php if ($etiquetas === []): ?>
+                    <p class="crm-vazio">Nenhuma etiqueta. Sugestões: Evento, Orçamento, Aniversário, Reclamação, Fornecedor.</p>
+                <?php else: ?>
+                    <ul class="crm-lista-config">
+                        <?php foreach ($etiquetas as $etiqueta): ?>
+                            <li>
+                                <?= crmSeloEtiqueta($etiqueta) ?> <span class="crm-ajuda"><?= (int) $etiqueta['usos'] ?> conversa(s)</span>
+                                <form method="POST" action="crm-configuracoes.php" onsubmit="return confirm('Excluir a etiqueta? Ela sai de todas as conversas.')">
+                                    <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
+                                    <input type="hidden" name="acao" value="excluir_etiqueta">
+                                    <input type="hidden" name="id" value="<?= (int) $etiqueta['id'] ?>">
+                                    <button type="submit" class="crm-link-botao"><i class="fa-solid fa-trash"></i> Excluir</button>
+                                </form>
+                            </li>
+                        <?php endforeach; ?>
+                    </ul>
+                <?php endif; ?>
+            </div>
+
+            <div class="reserva-form-card" id="respostas">
+                <div class="card-header-bar"><i class="fa-solid fa-bolt"></i><h3>Respostas rápidas</h3></div>
+                <p class="crm-ajuda">Na conversa, digite <code>/</code> e o atalho (ou clique no raio). Variáveis: <code>{nome}</code> (primeiro nome), <code>{nome_completo}</code>, <code>{saudacao}</code> (bom dia/boa tarde/boa noite), <code>{churrascaria}</code>, <code>{atendente}</code>, e da próxima reserva do cliente: <code>{proxima_reserva}</code>, <code>{data_reserva}</code>, <code>{hora_reserva}</code>, <code>{pessoas}</code>. Salvar um atalho que já existe troca o texto; clique numa resposta para editar.</p>
+                <form method="POST" action="crm-configuracoes.php" class="crm-form" id="crm-form-resposta">
+                    <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
+                    <input type="hidden" name="acao" value="salvar_resposta">
+                    <label class="crm-campo"><span>Atalho</span><input type="text" name="atalho" maxlength="30" required placeholder="horario" pattern="[A-Za-z0-9_\-]+"></label>
+                    <label class="crm-campo"><span>Texto</span><textarea name="texto" rows="3" maxlength="2000" required placeholder="{saudacao}, {nome}! Funcionamos de terça a domingo, das 11h às 16h."></textarea></label>
+                    <button type="submit" class="btn btn-primary btn-sm"><i class="fa-solid fa-floppy-disk"></i>Salvar resposta</button>
+                </form>
+                <form method="POST" action="crm-configuracoes.php" class="crm-form-separado">
+                    <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
+                    <input type="hidden" name="acao" value="sugerir_respostas">
+                    <button type="submit" class="crm-link-botao crm-link-botao--acao"><i class="fa-solid fa-wand-magic-sparkles"></i> Adicionar respostas sugeridas (olá, reserva, confirmada, aguarde, aniversário, obrigado)</button>
+                </form>
+                <?php if ($respostas !== []): ?>
+                    <ul class="crm-lista-config">
+                        <?php foreach ($respostas as $resposta): ?>
+                            <li>
+                                <button type="button" class="crm-resposta-editar" data-atalho="<?= e($resposta['atalho']) ?>" data-texto="<?= e($resposta['texto']) ?>" title="Editar">
+                                    <strong>/<?= e($resposta['atalho']) ?></strong><br><span class="crm-ajuda"><?= nl2br(e($resposta['texto'])) ?></span></button>
+                                <form method="POST" action="crm-configuracoes.php" onsubmit="return confirm('Excluir esta resposta rápida?')">
+                                    <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
+                                    <input type="hidden" name="acao" value="excluir_resposta">
+                                    <input type="hidden" name="id" value="<?= (int) $resposta['id'] ?>">
+                                    <button type="submit" class="crm-link-botao"><i class="fa-solid fa-trash"></i> Excluir</button>
+                                </form>
+                            </li>
+                        <?php endforeach; ?>
+                    </ul>
+                <?php endif; ?>
+            </div>
+
+            <div class="reserva-form-card" id="simulador">
+                <div class="card-header-bar"><i class="fa-solid fa-flask"></i><h3>Simulador de mensagem recebida</h3></div>
+                <p class="crm-ajuda">Cria uma mensagem como se o cliente tivesse escrito, passando pelo mesmo caminho do webhook (sem a assinatura). Serve para testar o CRM antes de conectar a Meta. Escreva "SAIR" para testar o descadastro, ou "Mesa para 6 sábado às 20h" para ver a sugestão de reserva na ficha. Nos modelos com botões enviados no modo de teste, os botões do balão simulam o toque do cliente (ex.: "Confirmar presença" confirma a reserva).</p>
+                <form method="POST" action="crm-configuracoes.php" class="crm-form">
+                    <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
+                    <input type="hidden" name="acao" value="simular">
+                    <div class="crm-form--linha">
+                        <label class="crm-campo"><span>Canal</span>
+                            <select name="canal">
+                                <?php foreach (CRM_CANAIS as $chaveCanal => $rotuloCanal): ?>
+                                    <option value="<?= e($chaveCanal) ?>"><?= e($rotuloCanal) ?></option>
+                                <?php endforeach; ?>
+                            </select></label>
+                        <label class="crm-campo"><span>Telefone (WhatsApp) ou ID (Messenger/Instagram)</span><input type="text" name="contato" maxlength="30" placeholder="(31) 98444-9047"></label>
+                        <label class="crm-campo"><span>Nome do perfil</span><input type="text" name="nome" maxlength="200" placeholder="Maria Silva"></label>
+                    </div>
+                    <label class="crm-campo"><span>Mensagem</span><textarea name="texto" rows="2" maxlength="4096" required placeholder="Boa noite! Tem mesa para 6 pessoas sábado às 20h?"></textarea></label>
+                    <button type="submit" class="btn btn-primary btn-sm"><i class="fa-solid fa-paper-plane"></i>Simular mensagem recebida</button>
+                </form>
+                <form method="POST" action="crm-configuracoes.php" onsubmit="return confirm('Apagar todas as conversas criadas só pelo simulador?')" class="crm-form-separado">
+                    <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
+                    <input type="hidden" name="acao" value="apagar_simuladas">
+                    <button type="submit" class="crm-link-botao"><i class="fa-solid fa-broom"></i> Apagar conversas de teste (só as que têm apenas mensagens simuladas)</button>
+                </form>
+            </div>
+        </div>
+    </section>
+
+    <script>
+    (function () {
+        // Variável de modelo: o campo de texto aparece só para "Texto fixo".
+        document.addEventListener('change', function (evento) {
+            if (!evento.target.matches('[data-mapa-fonte]')) return;
+            var texto = evento.target.parentNode.querySelector('[data-mapa-texto]');
+            if (texto) {
+                texto.hidden = evento.target.value !== 'fixo';
+                texto.required = evento.target.value === 'fixo';
+            }
+        });
+        // Clique numa resposta rápida: carrega no formulário para editar.
+        document.addEventListener('click', function (evento) {
+            var botao = evento.target.closest('.crm-resposta-editar');
+            var form = document.getElementById('crm-form-resposta');
+            if (!botao || !form) return;
+            form.querySelector('[name="atalho"]').value = botao.getAttribute('data-atalho');
+            form.querySelector('[name="texto"]').value = botao.getAttribute('data-texto');
+            form.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            form.querySelector('[name="texto"]').focus();
+        });
+    })();
+    </script>
+    <?php renderizarControleSessao(); ?>
+</body>
+</html>

@@ -192,8 +192,10 @@ function historicoDiferencas(string $entidade, ?array $antes, ?array $depois): a
  * Grava uma linha no histórico. Nunca interrompe a ação do usuário: se falhar, só registra no log de erros.
  *
  * @param array $extras diferenças a mais, já prontas ([['campo' => ..., 'antes' => ..., 'depois' => ...]])
+ * @param array|null $autor quem fez, quando não é o funcionário logado (ex.: o cliente confirmando pelo
+ *                          botão do WhatsApp, no webhook do CRM): ['id' => ?int, 'nome' => string]
  */
-function registrarHistorico(PDO $pdo, string $entidade, ?int $entidadeId, string $acao, string $descricao, ?array $antes = null, ?array $depois = null, array $extras = []): void
+function registrarHistorico(PDO $pdo, string $entidade, ?int $entidadeId, string $acao, string $descricao, ?array $antes = null, ?array $depois = null, array $extras = [], ?array $autor = null): void
 {
     try {
         $diferencas = array_merge(historicoDiferencas($entidade, $antes, $depois), $extras);
@@ -206,6 +208,8 @@ function registrarHistorico(PDO $pdo, string $entidade, ?int $entidadeId, string
         garantirTabelaHistorico($pdo);
 
         $churrascaria = $depois['churrascaria'] ?? $antes['churrascaria'] ?? null;
+        $autorId = $autor !== null ? ($autor['id'] ?? null) : ($_SESSION['funcionario_id'] ?? null);
+        $autorNome = $autor !== null ? (string) ($autor['nome'] ?? '') : (string) ($_SESSION['funcionario_nome'] ?? '');
 
         $pdo->prepare(
             'INSERT INTO historico_alteracoes
@@ -213,8 +217,8 @@ function registrarHistorico(PDO $pdo, string $entidade, ?int $entidadeId, string
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         )->execute([
             historicoAgora(),
-            isset($_SESSION['funcionario_id']) ? (int) $_SESSION['funcionario_id'] : null,
-            mb_substr((string) ($_SESSION['funcionario_nome'] ?? ''), 0, 100),
+            $autorId !== null ? (int) $autorId : null,
+            mb_substr($autorNome, 0, 100),
             $entidade,
             $entidadeId,
             $acao,

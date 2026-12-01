@@ -1,0 +1,864 @@
+/*
+ * Comportamento da tela do CRM (crm.php). Recebe a configuração em window.CrmConfig.
+ * - Envia mensagem, nota, modelo e etiqueta sem recarregar (POST com o cabeçalho X-CRM-Ajax: 1, resposta em JSON).
+ * - Atualiza lista e conversa sozinho (5 s com a aba à vista, 15 s escondida), comparando uma assinatura (md5)
+ *   do HTML do servidor: o innerHTML da tela nunca é igual ao texto recebido.
+ * - Rascunho por conversa no navegador, respostas rápidas com variáveis, modelos já preenchidos, contagem do
+ *   prazo de 24 h, avisos com som/notificação e atalhos de teclado.
+ * Sem JavaScript, tudo continua funcionando com POST comum.
+ */
+(function () {
+    'use strict';
+
+    var cfg = window.CrmConfig || {};
+    document.documentElement.classList.add('crm-js');
+
+    var layout = document.getElementById('crm-layout');
+    var lista = document.getElementById('crm-lista');
+    var mensagens = document.getElementById('crm-mensagens');
+    var formEnvio = document.getElementById('crm-form-envio');
+    var texto = document.getElementById('crm-texto');
+    var caixaRespostas = document.getElementById('crm-respostas-rapidas');
+    var contador = document.getElementById('crm-contador');
+    var deslocamentoRelogio = (cfg.agoraServidor || Date.now()) - Date.now();
+    var chaveRascunho = cfg.conversaId ? 'crm:rascunho:' + cfg.conversaId : null;
+
+    var ROTULOS_FONTE = {
+        primeiro_nome: 'primeiro nome', nome: 'nome completo', saudacao: 'saudação', churrascaria: 'churrascaria',
+        data_extenso: 'dia da reserva', data: 'data da reserva', dia_semana: 'dia da semana', hora: 'hora da reserva',
+        pessoas: 'nº de pessoas', atendente: 'quem envia', fixo: 'texto fixo'
+    };
+
+    function guardar(chave, valor) {
+        try {
+            if (valor === null) { localStorage.removeItem(chave); } else { localStorage.setItem(chave, valor); }
+        } catch (e) { /* navegação privada: segue sem guardar */ }
+    }
+
+    function lerGuardado(chave) {
+        try { return localStorage.getItem(chave); } catch (e) { return null; }
+    }
+
+    // ── Avisos rápidos na tela ──────────────────────────────────────────────────
+    function avisar(mensagem, tipo) {
+        var area = document.getElementById('crm-toasts');
+        if (!area || !mensagem) return;
+        var item = document.createElement('div');
+        item.className = 'crm-toast crm-toast--' + (tipo || 'ok');
+        item.setAttribute('role', tipo === 'erro' ? 'alert' : 'status');
+        var icone = document.createElement('i');
+        icone.className = 'fa-solid ' + (tipo === 'erro' ? 'fa-triangle-exclamation' : (tipo === 'info' ? 'fa-comment-dots' : 'fa-circle-check'));
+        icone.setAttribute('aria-hidden', 'true');
+        var corpo = document.createElement('span');
+        corpo.textContent = mensagem;
+        item.appendChild(icone);
+        item.appendChild(corpo);
+        area.appendChild(item);
+        var tempo = tipo === 'erro' ? 6500 : 3500;
+        setTimeout(function () { item.classList.add('is-saindo'); }, tempo);
+        setTimeout(function () { item.remove(); }, tempo + 300);
+    }
+
+    // ── POST pelo fetch ─────────────────────────────────────────────────────────
+    function postar(dados) {
+        var corpo = dados;
+        if (!(dados instanceof FormData)) {
+            corpo = new FormData();
+            Object.keys(dados).forEach(function (chave) { corpo.append(chave, dados[chave]); });
+        }
+        if (!corpo.has('csrf_token')) corpo.append('csrf_token', cfg.csrf || '');
+
+        return fetch('crm.php', {
+            method: 'POST',
+            body: corpo,
+            credentials: 'same-origin',
+            headers: { 'X-CRM-Ajax': '1', 'Accept': 'application/json' }
+        }).then(function (resposta) {
+            if (resposta.redirected) {
+                window.location.reload(); // a sessão caiu: volta para o login
+                throw new Error('sessao');
+            }
+            return resposta.json();
+        }).catch(function (erro) {
+            return {
+                ok: false,
+                mensagem: erro && erro.message === 'sessao' ? null : 'Não foi possível falar com o servidor. Confira a internet e tente de novo.'
+            };
+        });
+    }
+
+    // ── Ficha e rolagem ─────────────────────────────────────────────────────────
+    document.querySelectorAll('[data-alternar-ficha]').forEach(function (botao) {
+        botao.addEventListener('click', function () {
+            if (layout) layout.classList.toggle('crm-ficha-aberta');
+        });
+    });
+
+    function pertoDoFim() {
+        return !mensagens || mensagens.scrollHeight - mensagens.scrollTop - mensagens.clientHeight < 90;
+    }
+
+    function rolarParaFim() {
+        if (mensagens) mensagens.scrollTop = mensagens.scrollHeight;
+    }
+
+    rolarParaFim();
+    window.addEventListener('load', rolarParaFim);
+
+    // ── Texto com {variáveis} (respostas rápidas) ──────────────────────────────
+    function preencherVariaveis(textoBase) {
+        var contexto = cfg.contexto || {};
+        var faltaram = [];
+        var resultado = textoBase.replace(/\{([a-z_]+)\}/g, function (todo, nome) {
+            var chave = nome === 'nome' ? 'primeiro_nome' : (nome === 'nome_completo' ? 'nome' : nome);
+            if (!Object.prototype.hasOwnProperty.call(contexto, chave)) return todo;
+            if (!contexto[chave]) {
+                faltaram.push(todo);
+                return '';
+            }
+            return contexto[chave];
+        });
+        resultado = resultado.replace(/,\s*([!?.,])/g, '$1').replace(/[ \t]{2,}/g, ' ').trim();
+        if (faltaram.length) {
+            avisar('Sem valor para ' + faltaram.join(', ') + ' (ex.: o contato não tem reserva marcada). Confira o texto.', 'erro');
+        }
+        return resultado;
+    }
+
+    // ── Compositor ──────────────────────────────────────────────────────────────
+    function ajustarAltura() {
+        if (!texto) return;
+        texto.style.height = 'auto';
+        texto.style.height = Math.min(texto.scrollHeight + 4, 200) + 'px';
+    }
+
+    function atualizarContador() {
+        if (!texto || !contador) return;
+        var limite = cfg.limite || 4096;
+        var usado = texto.value.length;
+        contador.hidden = usado < limite * 0.8;
+        contador.textContent = usado.toLocaleString('pt-BR') + ' / ' + limite.toLocaleString('pt-BR');
+        contador.classList.toggle('is-limite', usado >= limite);
+    }
+
+    var temporizadorRascunho = null;
+    function salvarRascunho() {
+        if (!chaveRascunho || !texto) return;
+        guardar(chaveRascunho, texto.value.trim() !== '' ? texto.value : null);
+    }
+
+    function salvarRascunhoDepois() {
+        clearTimeout(temporizadorRascunho);
+        temporizadorRascunho = setTimeout(salvarRascunho, 400);
+    }
+
+    function inserirNoTexto(conteudo) {
+        if (!texto) {
+            avisar('Aqui não dá para escrever: o prazo de resposta passou.', 'erro');
+            return;
+        }
+        var inicio = typeof texto.selectionStart === 'number' && document.activeElement === texto ? texto.selectionStart : texto.value.length;
+        var fim = typeof texto.selectionEnd === 'number' && document.activeElement === texto ? texto.selectionEnd : texto.value.length;
+        var antes = texto.value.slice(0, inicio);
+        var depois = texto.value.slice(fim);
+        var separador = antes && !/\s$/.test(antes) ? ' ' : '';
+        texto.value = antes + separador + conteudo + depois;
+        var posicao = (antes + separador + conteudo).length;
+        if (layout) layout.classList.remove('crm-ficha-aberta');
+        texto.focus();
+        texto.setSelectionRange(posicao, posicao);
+        atualizarContador();
+        ajustarAltura();
+        salvarRascunho();
+    }
+
+    document.addEventListener('click', function (evento) {
+        var botao = evento.target.closest('[data-inserir]');
+        if (botao) {
+            evento.preventDefault();
+            inserirNoTexto(botao.getAttribute('data-inserir'));
+        }
+    });
+
+    // Respostas rápidas: "/" no começo da mensagem (ou o botão do raio). Setas escolhem, Enter/Tab usam.
+    var respostas = cfg.respostas || [];
+    var indiceResposta = -1;
+
+    function opcoesResposta() {
+        return caixaRespostas ? Array.prototype.slice.call(caixaRespostas.querySelectorAll('.crm-resposta-opcao')) : [];
+    }
+
+    function fecharRespostas() {
+        if (caixaRespostas) caixaRespostas.hidden = true;
+        indiceResposta = -1;
+    }
+
+    function marcarResposta() {
+        opcoesResposta().forEach(function (opcao, indice) {
+            var ativa = indice === indiceResposta;
+            opcao.classList.toggle('is-ativa', ativa);
+            opcao.setAttribute('aria-selected', ativa ? 'true' : 'false');
+            if (ativa) opcao.scrollIntoView({ block: 'nearest' });
+        });
+    }
+
+    function escolherResposta(resposta) {
+        texto.value = preencherVariaveis(resposta.texto);
+        fecharRespostas();
+        texto.focus();
+        atualizarContador();
+        ajustarAltura();
+        salvarRascunho();
+    }
+
+    function mostrarRespostas(forcar) {
+        if (!caixaRespostas || !texto) return;
+        var valor = texto.value;
+        if (!forcar && (valor.charAt(0) !== '/' || /\s/.test(valor))) {
+            fecharRespostas();
+            return;
+        }
+        var termo = valor.charAt(0) === '/' ? valor.slice(1).toLowerCase() : '';
+        var achadas = respostas.filter(function (resposta) {
+            return resposta.atalho.toLowerCase().indexOf(termo) === 0
+                || (termo.length > 1 && resposta.texto.toLowerCase().indexOf(termo) !== -1);
+        });
+
+        caixaRespostas.innerHTML = '';
+        if (achadas.length === 0) {
+            var vazio = document.createElement('p');
+            vazio.className = 'crm-ajuda crm-respostas-vazio';
+            vazio.textContent = respostas.length === 0
+                ? 'Nenhuma resposta rápida cadastrada (Configurações > Respostas rápidas).'
+                : 'Nenhuma resposta com "' + termo + '".';
+            caixaRespostas.appendChild(vazio);
+        }
+        achadas.forEach(function (resposta) {
+            var botao = document.createElement('button');
+            botao.type = 'button';
+            botao.className = 'crm-resposta-opcao';
+            botao.setAttribute('role', 'option');
+            var atalho = document.createElement('strong');
+            atalho.textContent = '/' + resposta.atalho;
+            var corpo = document.createElement('span');
+            corpo.textContent = resposta.texto;
+            botao.appendChild(atalho);
+            botao.appendChild(corpo);
+            botao.addEventListener('mousedown', function (evento) { evento.preventDefault(); });
+            botao.addEventListener('click', function () { escolherResposta(resposta); });
+            caixaRespostas.appendChild(botao);
+        });
+        indiceResposta = achadas.length ? 0 : -1;
+        caixaRespostas.hidden = false;
+        marcarResposta();
+    }
+
+    var botaoRespostas = document.getElementById('crm-botao-respostas');
+    if (botaoRespostas && texto) {
+        botaoRespostas.addEventListener('click', function () {
+            if (caixaRespostas && !caixaRespostas.hidden) {
+                fecharRespostas();
+                return;
+            }
+            if (texto.value.trim() === '') texto.value = '/';
+            texto.focus();
+            mostrarRespostas(true);
+        });
+    }
+
+    var enviando = false;
+
+    function criarBalaoPendente(conteudo) {
+        if (!mensagens) return null;
+        var balao = document.createElement('div');
+        balao.className = 'crm-msg crm-msg--saida crm-msg--pendente';
+        var corpo = document.createElement('div');
+        corpo.className = 'crm-msg-texto';
+        corpo.textContent = conteudo;
+        var rodape = document.createElement('div');
+        rodape.className = 'crm-msg-rodape';
+        rodape.innerHTML = '<i class="fa-regular fa-clock" aria-hidden="true"></i> enviando';
+        balao.appendChild(corpo);
+        balao.appendChild(rodape);
+        var vazio = mensagens.querySelector('.crm-vazio');
+        if (vazio) vazio.remove();
+        mensagens.appendChild(balao);
+        rolarParaFim();
+        return balao;
+    }
+
+    function enviarTexto() {
+        if (!formEnvio || !texto || enviando) return;
+        var conteudo = texto.value.trim();
+        if (conteudo === '') return;
+        enviando = true;
+
+        var dados = new FormData(formEnvio);
+        dados.set('texto', conteudo);
+        var balao = criarBalaoPendente(conteudo);
+        texto.value = '';
+        fecharRespostas();
+        atualizarContador();
+        ajustarAltura();
+        salvarRascunho();
+
+        postar(dados).then(function (resposta) {
+            enviando = false;
+            if (!resposta.ok) {
+                if (balao) balao.remove();
+                if (texto.value === '') {
+                    texto.value = conteudo;
+                    salvarRascunho();
+                    atualizarContador();
+                    ajustarAltura();
+                }
+                if (resposta.mensagem) avisar(resposta.mensagem, 'erro');
+            }
+            atualizar(true);
+        });
+    }
+
+    if (texto) {
+        texto.addEventListener('keydown', function (evento) {
+            var aberta = caixaRespostas && !caixaRespostas.hidden;
+            if (aberta && (evento.key === 'ArrowDown' || evento.key === 'ArrowUp')) {
+                var total = opcoesResposta().length;
+                if (total) {
+                    evento.preventDefault();
+                    indiceResposta = (indiceResposta + (evento.key === 'ArrowDown' ? 1 : -1) + total) % total;
+                    marcarResposta();
+                }
+                return;
+            }
+            if (aberta && (evento.key === 'Enter' || evento.key === 'Tab') && indiceResposta >= 0) {
+                evento.preventDefault();
+                var opcao = opcoesResposta()[indiceResposta];
+                if (opcao) opcao.click();
+                return;
+            }
+            if (evento.key === 'Escape' && aberta) {
+                evento.preventDefault();
+                evento.stopPropagation();
+                fecharRespostas();
+                return;
+            }
+            if (evento.key === 'Enter' && !evento.shiftKey && !evento.isComposing) {
+                evento.preventDefault();
+                enviarTexto();
+            }
+        });
+        texto.addEventListener('input', function () {
+            mostrarRespostas(false);
+            atualizarContador();
+            ajustarAltura();
+            salvarRascunhoDepois();
+        });
+        texto.addEventListener('blur', function () { setTimeout(fecharRespostas, 150); });
+
+        // Rascunho guardado neste navegador (some ao enviar).
+        if (chaveRascunho && texto.value === '') {
+            var rascunho = lerGuardado(chaveRascunho);
+            if (rascunho) texto.value = rascunho;
+        }
+        atualizarContador();
+        ajustarAltura();
+        if (window.matchMedia('(min-width: 901px)').matches) texto.focus();
+    }
+
+    if (formEnvio) {
+        formEnvio.addEventListener('submit', function (evento) {
+            evento.preventDefault();
+            enviarTexto();
+        });
+    }
+
+    // ── Nota interna ────────────────────────────────────────────────────────────
+    var formNota = document.getElementById('crm-form-nota');
+    if (formNota) {
+        formNota.addEventListener('submit', function (evento) {
+            evento.preventDefault();
+            var area = formNota.querySelector('textarea');
+            var botao = formNota.querySelector('button[type="submit"]');
+            if (!area.value.trim()) return;
+            botao.disabled = true;
+            postar(new FormData(formNota)).then(function (resposta) {
+                botao.disabled = false;
+                if (resposta.ok) {
+                    area.value = '';
+                    avisar(resposta.mensagem || 'Nota adicionada.');
+                    if (layout) layout.classList.remove('crm-ficha-aberta');
+                    atualizar(true);
+                } else if (resposta.mensagem) {
+                    avisar(resposta.mensagem, 'erro');
+                }
+            });
+        });
+    }
+
+    // ── Modelos: um campo por variável, já preenchido pelo mapa do modelo ───────
+    function dinheiro(valor) {
+        return 'R$ ' + valor.toFixed(2).replace('.', ',');
+    }
+
+    function capitalizar(palavra) {
+        if (!palavra) return '';
+        if (palavra === palavra.toUpperCase() || palavra === palavra.toLowerCase()) {
+            return palavra.charAt(0).toUpperCase() + palavra.slice(1).toLowerCase();
+        }
+        return palavra;
+    }
+
+    document.querySelectorAll('.crm-template-select').forEach(function (select) {
+        var prefixo = select.getAttribute('data-prefixo');
+        var areaVariaveis = document.getElementById(prefixo + '-variaveis');
+        var previa = document.getElementById(prefixo + '-previa');
+        var custo = document.getElementById(prefixo + '-custo');
+
+        function contextoDoFormulario() {
+            if (prefixo !== 'nova') return cfg.contexto || {};
+            var campoNome = document.getElementById('crm-nova-nome');
+            var nome = campoNome ? campoNome.value.trim() : '';
+            var base = cfg.contexto || {};
+            return {
+                primeiro_nome: capitalizar(nome.split(/\s+/)[0] || ''),
+                nome: nome,
+                saudacao: base.saudacao || '',
+                churrascaria: base.churrascaria || '',
+                atendente: base.atendente || ''
+            };
+        }
+
+        function atualizarPrevia() {
+            var opcao = select.options[select.selectedIndex];
+            var corpo = opcao ? (opcao.getAttribute('data-corpo') || '') : '';
+            var campos = areaVariaveis.querySelectorAll('input');
+            previa.textContent = corpo.replace(/\{\{\s*(\d+)\s*\}\}/g, function (todo, numero) {
+                var campo = campos[parseInt(numero, 10) - 1];
+                return campo && campo.value !== '' ? campo.value : todo;
+            });
+            previa.hidden = corpo === '';
+        }
+
+        function atualizarCusto() {
+            if (!custo) return;
+            var opcao = select.options[select.selectedIndex];
+            var categoria = opcao ? opcao.getAttribute('data-categoria') : '';
+            if (!categoria) {
+                custo.hidden = true;
+                return;
+            }
+            var janelaAberta = (cfg.janela || '').indexOf('aberta') === 0;
+            var preco = (cfg.precos || {})[categoria] || 0;
+            custo.hidden = false;
+            custo.textContent = categoria === 'UTILITY' && janelaAberta
+                ? 'Grátis: modelo de utilidade dentro do prazo de 24 h.'
+                : 'Cobrado pela Meta: cerca de ' + dinheiro(preco) + ' por mensagem.';
+        }
+
+        function montarCampos() {
+            var opcao = select.options[select.selectedIndex];
+            var quantidade = opcao ? parseInt(opcao.getAttribute('data-variaveis') || '0', 10) : 0;
+            var mapa = [];
+            try { mapa = JSON.parse(opcao.getAttribute('data-mapa') || '[]'); } catch (e) { mapa = []; }
+            var contexto = contextoDoFormulario();
+            areaVariaveis.innerHTML = '';
+            for (var i = 1; i <= quantidade; i++) {
+                var item = mapa[i - 1] || {};
+                var rotulo = document.createElement('label');
+                rotulo.className = 'crm-campo';
+                var legenda = document.createElement('span');
+                legenda.textContent = 'Variável {{' + i + '}}' + (item.fonte ? ' · ' + (ROTULOS_FONTE[item.fonte] || item.fonte) : '');
+                var campo = document.createElement('input');
+                campo.type = 'text';
+                campo.name = 'variaveis[]';
+                campo.required = true;
+                campo.maxLength = 300;
+                campo.value = item.fonte === 'fixo' ? (item.texto || '') : (item.fonte ? (contexto[item.fonte] || '') : '');
+                campo.addEventListener('input', atualizarPrevia);
+                rotulo.appendChild(legenda);
+                rotulo.appendChild(campo);
+                areaVariaveis.appendChild(rotulo);
+            }
+            atualizarPrevia();
+            atualizarCusto();
+        }
+
+        select.addEventListener('change', montarCampos);
+        if (select.value) montarCampos();
+    });
+
+    // "Retomar com o modelo": abre o envio de modelo já com ele escolhido.
+    document.addEventListener('click', function (evento) {
+        var botao = evento.target.closest('[data-usar-modelo]');
+        if (!botao) return;
+        var detalhe = document.getElementById('crm-detalhe-template');
+        var select = detalhe ? detalhe.querySelector('.crm-template-select') : null;
+        if (!select) return;
+        detalhe.open = true;
+        select.value = botao.getAttribute('data-usar-modelo');
+        select.dispatchEvent(new Event('change'));
+        detalhe.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        select.focus();
+    });
+
+    var formTemplate = document.getElementById('crm-form-template');
+    if (formTemplate) {
+        formTemplate.addEventListener('submit', function (evento) {
+            evento.preventDefault();
+            var botao = formTemplate.querySelector('button[type="submit"]');
+            botao.disabled = true;
+            postar(new FormData(formTemplate)).then(function (resposta) {
+                botao.disabled = false;
+                avisar(resposta.mensagem || (resposta.ok ? 'Modelo enviado.' : 'Não deu para enviar o modelo.'), resposta.ok ? 'ok' : 'erro');
+                if (resposta.ok) atualizar(true);
+            });
+        });
+    }
+
+    // ── Etiquetas: liga e desliga com um clique ─────────────────────────────────
+    var formEtiquetas = document.getElementById('crm-form-etiquetas');
+    if (formEtiquetas) {
+        formEtiquetas.addEventListener('change', function (evento) {
+            var caixa = evento.target;
+            if (!caixa.matches('input[data-etiqueta]')) return;
+            var rotulo = caixa.closest('.crm-etiqueta-opcao');
+            caixa.disabled = true;
+            postar({ acao: 'etiqueta_alternar', conversa_id: cfg.conversaId, etiqueta_id: caixa.getAttribute('data-etiqueta') }).then(function (resposta) {
+                caixa.disabled = false;
+                if (resposta.ok) {
+                    caixa.checked = !!resposta.marcada;
+                    if (rotulo) rotulo.classList.toggle('is-marcada', !!resposta.marcada);
+                    atualizar(true);
+                } else {
+                    caixa.checked = !caixa.checked;
+                    avisar(resposta.mensagem || 'Não deu para salvar a etiqueta.', 'erro');
+                }
+            });
+        });
+    }
+
+    // ── Busca de clientes (ligar a conversa e nova conversa) ────────────────────
+    function buscaClientes(campo, resultado, aoEscolher, tipoBotao) {
+        if (!campo || !resultado) return;
+        var temporizador = null;
+        var pedido = 0;
+        campo.addEventListener('input', function () {
+            clearTimeout(temporizador);
+            temporizador = setTimeout(function () {
+                var termo = campo.value.trim();
+                if (termo.length < 2) {
+                    resultado.innerHTML = '';
+                    return;
+                }
+                var esteP = ++pedido;
+                fetch('crm.php?acao=buscar_clientes&q=' + encodeURIComponent(termo), { credentials: 'same-origin' })
+                    .then(function (resposta) { return resposta.json(); })
+                    .then(function (clientes) {
+                        if (esteP !== pedido) return;
+                        resultado.innerHTML = '';
+                        if (!clientes.length) {
+                            var vazio = document.createElement('li');
+                            vazio.className = 'crm-ajuda';
+                            vazio.textContent = 'Nenhum cliente encontrado.';
+                            resultado.appendChild(vazio);
+                            return;
+                        }
+                        clientes.forEach(function (cliente) {
+                            var item = document.createElement('li');
+                            var botao = document.createElement('button');
+                            botao.type = tipoBotao;
+                            botao.className = 'crm-resposta-opcao';
+                            botao.textContent = cliente.nome + ' · ' + cliente.telefone + (cliente.churrascaria ? ' · ' + cliente.churrascaria : '');
+                            botao.addEventListener('click', function (evento) { aoEscolher(cliente, evento); });
+                            item.appendChild(botao);
+                            resultado.appendChild(item);
+                        });
+                    })
+                    .catch(function () { /* sem rede: tenta na próxima tecla */ });
+            }, 300);
+        });
+    }
+
+    buscaClientes(document.getElementById('crm-busca-cliente'), document.getElementById('crm-resultado-clientes'), function (cliente) {
+        document.getElementById('crm-cliente-id').value = cliente.id;
+    }, 'submit');
+
+    buscaClientes(document.getElementById('crm-nova-busca'), document.getElementById('crm-nova-resultado'), function (cliente) {
+        document.getElementById('crm-nova-telefone').value = cliente.telefone;
+        document.getElementById('crm-nova-nome').value = cliente.nome;
+        document.getElementById('crm-nova-busca').value = cliente.nome;
+        document.getElementById('crm-nova-resultado').innerHTML = '';
+        var select = document.querySelector('.crm-template-select[data-prefixo="nova"]');
+        if (select && select.value) select.dispatchEvent(new Event('change'));
+    }, 'button');
+
+    // ── Modo de teste: simula o cliente tocando num botão do modelo ─────────────
+    document.addEventListener('click', function (evento) {
+        var botao = evento.target.closest('[data-simular-botao]');
+        if (!botao) return;
+        botao.disabled = true;
+        postar({
+            acao: 'simular_botao',
+            conversa_id: cfg.conversaId,
+            mensagem_id: botao.getAttribute('data-simular-botao'),
+            indice: botao.getAttribute('data-indice')
+        }).then(function (resposta) {
+            if (resposta.ok) {
+                avisar(resposta.mensagem);
+                setTimeout(function () { window.location.reload(); }, 500);
+            } else {
+                botao.disabled = false;
+                avisar(resposta.mensagem || 'Não deu para simular o toque.', 'erro');
+            }
+        });
+    });
+
+    // ── Avisos de mensagem nova (som e notificação do navegador) ────────────────
+    var botaoAvisos = document.getElementById('crm-avisos');
+    var somContexto = null;
+
+    function avisosLigados() {
+        return lerGuardado('crm:avisos') === '1';
+    }
+
+    function mostrarEstadoAvisos() {
+        if (!botaoAvisos) return;
+        var ligado = avisosLigados();
+        botaoAvisos.setAttribute('aria-pressed', ligado ? 'true' : 'false');
+        botaoAvisos.classList.toggle('is-ligado', ligado);
+        var icone = botaoAvisos.querySelector('i');
+        if (icone) icone.className = ligado ? 'fa-solid fa-bell' : 'fa-regular fa-bell-slash';
+        botaoAvisos.title = ligado ? 'Avisos ligados (clique para desligar)' : 'Avisar com som e notificação quando chegar mensagem nova';
+    }
+
+    function prepararSom() {
+        try {
+            somContexto = somContexto || new (window.AudioContext || window.webkitAudioContext)();
+            if (somContexto.state === 'suspended') somContexto.resume();
+        } catch (e) {
+            somContexto = null;
+        }
+    }
+
+    function tocarSom() {
+        prepararSom();
+        if (!somContexto) return;
+        var inicio = somContexto.currentTime;
+        [880, 1320].forEach(function (frequencia, indice) {
+            var oscilador = somContexto.createOscillator();
+            var volume = somContexto.createGain();
+            var t = inicio + indice * 0.16;
+            oscilador.type = 'sine';
+            oscilador.frequency.value = frequencia;
+            volume.gain.setValueAtTime(0.0001, t);
+            volume.gain.exponentialRampToValueAtTime(0.16, t + 0.02);
+            volume.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
+            oscilador.connect(volume);
+            volume.connect(somContexto.destination);
+            oscilador.start(t);
+            oscilador.stop(t + 0.15);
+        });
+    }
+
+    if (botaoAvisos) {
+        mostrarEstadoAvisos();
+        botaoAvisos.addEventListener('click', function () {
+            if (avisosLigados()) {
+                guardar('crm:avisos', '0');
+                mostrarEstadoAvisos();
+                avisar('Avisos desligados.');
+                return;
+            }
+            guardar('crm:avisos', '1');
+            mostrarEstadoAvisos();
+            tocarSom();
+            if ('Notification' in window && Notification.permission === 'default') {
+                Notification.requestPermission().then(function (permissao) {
+                    avisar(permissao === 'granted'
+                        ? 'Avisos ligados: som e notificação quando chegar mensagem nova.'
+                        : 'Avisos ligados só com som (o navegador não liberou as notificações).');
+                });
+            } else {
+                avisar('Avisos ligados' + ('Notification' in window && Notification.permission === 'granted' ? ': som e notificação.' : ' (só com som).'));
+            }
+        });
+    }
+
+    // O navegador só libera som depois de um clique na página.
+    document.addEventListener('pointerdown', function () {
+        if (avisosLigados()) prepararSom();
+    }, { once: true });
+
+    function avisarEntrada(entrada) {
+        var visivel = document.visibilityState === 'visible';
+        if (cfg.conversaId && entrada.conversa === cfg.conversaId && visivel) return; // já está na tela
+        if (visivel) avisar('Nova mensagem de ' + (entrada.nome || 'contato') + (entrada.previa ? ': ' + entrada.previa : ''), 'info');
+        if (!avisosLigados()) return;
+        tocarSom();
+        if (!visivel && 'Notification' in window && Notification.permission === 'granted') {
+            var notificacao = new Notification(entrada.nome || 'Nova mensagem no CRM', {
+                body: entrada.previa || '',
+                tag: 'crm-' + entrada.conversa,
+                icon: 'icons/icon-192.png'
+            });
+            notificacao.onclick = function () {
+                window.focus();
+                window.location.href = 'crm.php?c=' + entrada.conversa;
+                notificacao.close();
+            };
+        }
+    }
+
+    // ── Atualização automática ──────────────────────────────────────────────────
+    var ultimaEntradaId = cfg.ultimaEntradaId || 0;
+    var atualizando = false;
+
+    function trocarContador(seletor, valor) {
+        document.querySelectorAll(seletor).forEach(function (elemento) {
+            elemento.textContent = valor;
+            if (elemento.hasAttribute('data-contador-aba') || elemento.hasAttribute('data-contador-aguardando')) {
+                elemento.hidden = !valor;
+            }
+        });
+    }
+
+    function aplicar(dados) {
+        if (lista && lista.getAttribute('data-assinatura') !== dados.assinaturaLista) {
+            lista.setAttribute('data-assinatura', dados.assinaturaLista);
+            var rolagemLista = lista.scrollTop;
+            lista.innerHTML = dados.lista;
+            lista.scrollTop = rolagemLista;
+        }
+        if (mensagens && dados.mensagens !== '' && mensagens.getAttribute('data-assinatura') !== dados.assinaturaMensagens) {
+            mensagens.setAttribute('data-assinatura', dados.assinaturaMensagens);
+            var estavaNoFim = pertoDoFim();
+            mensagens.innerHTML = dados.mensagens;
+            if (estavaNoFim) rolarParaFim();
+        }
+
+        trocarContador('[data-contador-aba="aguardando"]', dados.aguardando);
+        trocarContador('[data-contador-aba="nao_lidas"]', dados.conversasNaoLidas);
+        trocarContador('[data-contador-aguardando]', dados.aguardando);
+        trocarContador('[data-contador-painel="aguardando"]', dados.aguardando);
+        trocarContador('[data-contador-painel="naoLidas"]', dados.naoLidas);
+        document.title = (dados.naoLidas > 0 ? '(' + dados.naoLidas + ') ' : '') + 'CRM - Churrascaria Pampulha';
+
+        if (dados.ultimaEntrada && dados.ultimaEntrada.id > ultimaEntradaId) {
+            if (ultimaEntradaId > 0) avisarEntrada(dados.ultimaEntrada);
+            ultimaEntradaId = dados.ultimaEntrada.id;
+        }
+
+        // O prazo abriu ou fechou: recarrega para trocar o compositor, se nada foi digitado.
+        if (mensagens && dados.janela !== cfg.janela && (!texto || texto.value.trim() === '')) {
+            window.location.reload();
+        }
+    }
+
+    function atualizar(imediato) {
+        if (atualizando && !imediato) return;
+        atualizando = true;
+        var url = new URL(window.location.href);
+        url.hash = '';
+        url.searchParams.set('parcial', '1');
+        url.searchParams.set('visivel', document.visibilityState === 'visible' ? '1' : '0');
+        fetch(url.toString(), { credentials: 'same-origin', headers: { 'X-Dashboard-Auto-Refresh': '1' } })
+            .then(function (resposta) {
+                if (resposta.redirected || !resposta.ok) throw new Error('sessao');
+                return resposta.json();
+            })
+            .then(aplicar)
+            .catch(function () { /* sem rede ou sessão encerrada: o controle de sessão cuida */ })
+            .then(function () { atualizando = false; });
+    }
+
+    function agendar() {
+        setTimeout(function () {
+            atualizar(false);
+            agendar();
+        }, document.visibilityState === 'visible' ? 5000 : 15000);
+    }
+    agendar();
+    document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'visible') atualizar(true);
+    });
+
+    // ── Prazo de resposta em contagem regressiva ────────────────────────────────
+    var janelaElemento = document.querySelector('.crm-janela--aberta[data-janela-ate]');
+    function atualizarJanela() {
+        if (!janelaElemento) return;
+        var fim = Date.parse(janelaElemento.getAttribute('data-janela-ate'));
+        if (isNaN(fim)) return;
+        var resta = fim - (Date.now() + deslocamentoRelogio);
+        if (resta <= 0) {
+            if (!texto || texto.value.trim() === '') window.location.reload();
+            return;
+        }
+        var horas = Math.floor(resta / 3600000);
+        var minutos = Math.floor((resta % 3600000) / 60000);
+        var span = janelaElemento.querySelector('span');
+        if (span) {
+            span.textContent = 'Resposta livre por mais ' + (horas > 0 ? horas + ' h ' + (minutos < 10 ? '0' : '') + minutos + ' min' : minutos + ' min');
+        }
+        janelaElemento.classList.toggle('crm-janela--acabando', resta < 2 * 3600000);
+    }
+    atualizarJanela();
+    setInterval(atualizarJanela, 30000);
+
+    // ── Atalhos de teclado ──────────────────────────────────────────────────────
+    var busca = document.getElementById('crm-busca');
+    var painelAtalhos = document.getElementById('crm-atalhos');
+    var botaoAtalhos = document.getElementById('crm-atalhos-botao');
+
+    function alternarAtalhos(abrir) {
+        if (!painelAtalhos || !botaoAtalhos) return;
+        var aberto = typeof abrir === 'boolean' ? abrir : painelAtalhos.hidden;
+        painelAtalhos.hidden = !aberto;
+        botaoAtalhos.setAttribute('aria-expanded', aberto ? 'true' : 'false');
+    }
+
+    if (botaoAtalhos) botaoAtalhos.addEventListener('click', function () { alternarAtalhos(); });
+
+    function irPara(direcao) {
+        var itens = Array.prototype.slice.call(document.querySelectorAll('#crm-lista .crm-item'));
+        if (!itens.length) return;
+        var atual = -1;
+        itens.forEach(function (item, indice) { if (item.classList.contains('is-atual')) atual = indice; });
+        var proximo = atual === -1 ? (direcao > 0 ? 0 : itens.length - 1) : Math.min(itens.length - 1, Math.max(0, atual + direcao));
+        if (proximo !== atual) window.location.href = itens[proximo].href;
+    }
+
+    document.addEventListener('keydown', function (evento) {
+        var alvo = evento.target;
+        var digitando = alvo && (alvo.tagName === 'INPUT' || alvo.tagName === 'TEXTAREA' || alvo.tagName === 'SELECT' || alvo.isContentEditable);
+
+        if ((evento.ctrlKey || evento.metaKey) && evento.code === 'KeyK') {
+            if (busca) {
+                evento.preventDefault();
+                // No celular a lista fica escondida com a conversa aberta: mostra a lista para buscar.
+                if (layout && window.matchMedia('(max-width: 900px)').matches) layout.classList.remove('crm-layout--com-conversa');
+                busca.focus();
+                busca.select();
+            }
+            return;
+        }
+        if (evento.altKey && (evento.key === 'ArrowDown' || evento.key === 'ArrowUp')) {
+            evento.preventDefault();
+            irPara(evento.key === 'ArrowDown' ? 1 : -1);
+            return;
+        }
+        if (evento.altKey && evento.code === 'KeyA') {
+            evento.preventDefault();
+            window.location.href = 'crm.php?aba=aguardando&abrir_primeira=1';
+            return;
+        }
+        if (evento.key === 'Escape') {
+            alternarAtalhos(false);
+            if (!digitando && layout) layout.classList.remove('crm-ficha-aberta');
+            return;
+        }
+        if (!digitando && evento.key === '?') {
+            evento.preventDefault();
+            alternarAtalhos();
+        }
+    });
+})();

@@ -218,7 +218,7 @@ $nomeMesAno = $mesesNome[(int) $dataSelecionadaDt->format('n')] . ' de ' . $data
 $mesAtualAniv = (int) date('n');
 $diaAtualAniv = (int) date('j');
 $stmtAniversariantes = $pdo->prepare(
-    'SELECT nome, telefone, data_nascimento FROM clientes WHERE data_nascimento IS NOT NULL AND MONTH(data_nascimento) = ? ORDER BY DAY(data_nascimento) ASC'
+    'SELECT id, nome, telefone, data_nascimento FROM clientes WHERE data_nascimento IS NOT NULL AND MONTH(data_nascimento) = ? ORDER BY DAY(data_nascimento) ASC'
 );
 $stmtAniversariantes->execute([$mesAtualAniv]);
 $aniversariantes = $stmtAniversariantes->fetchAll();
@@ -230,7 +230,7 @@ $nomeMesAtualAniv = $mesesNome[$mesAtualAniv];
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Dashboard - Churrascaria Pampulha</title>
-    <link rel="stylesheet" href="style.css?v=20261127-3">
+    <link rel="stylesheet" href="style.css?v=20261201-6">
     <?php include __DIR__ . '/pwa-head.php'; ?>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
@@ -285,7 +285,7 @@ $nomeMesAtualAniv = $mesesNome[$mesAtualAniv];
                             </div>
                             <div class="aniv-info">
                                 <strong class="aniv-nome"><?= e($aniv['nome']) ?></strong>
-                                <span class="aniv-tel"><?= e($aniv['telefone']) ?></span>
+                                <span class="aniv-tel"><?= e($aniv['telefone']) ?> <?= function_exists('linkCrmContato') ? linkCrmContato('cliente', $aniv['id'] ?? 0, $aniv['telefone']) : '' ?></span>
                             </div>
                         </li>
                         <?php endforeach; ?>
@@ -407,7 +407,7 @@ $nomeMesAtualAniv = $mesesNome[$mesAtualAniv];
                                         <td><?= e(date('H:i', strtotime($reserva['hora_reserva']))) ?></td>
                                         <td><?= e($reserva['nome_cliente']) ?></td>
                                         <td><span class="badge badge-info"><i class="fa-solid fa-location-dot"></i><?= e($reserva['churrascaria'] ?? CHURRASCARIA_PADRAO) ?></span></td>
-                                        <td><?= e($reserva['telefone']) ?></td>
+                                        <td><?= e($reserva['telefone']) ?> <?= function_exists('linkCrmContato') ? linkCrmContato('reserva', $reserva['id'], $reserva['telefone']) : '' ?></td>
                                         <td><?= e((string) $reserva['pessoas']) ?></td>
                                         <td>
                                             <?php if ($reserva['status_reserva'] === 'Reservado'): ?>

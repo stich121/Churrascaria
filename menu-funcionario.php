@@ -22,11 +22,27 @@ $itensMenu = [
     ['clientes.php', 'Clientes', 'fa-address-book'],
 ];
 
+// CRM (WhatsApp, Messenger e Instagram): nesta primeira fase, só o desenvolvedor vê e acessa.
+// O número ao lado é de conversas em que o cliente escreveu e ninguém respondeu ainda.
+if (ehDesenvolvedorAutorizado()) {
+    $aguardandoCrmMenu = 0;
+    try {
+        $aguardandoCrmMenu = (int) $pdo->query(
+            "SELECT COUNT(*) FROM crm_conversas WHERE estado = 'aberta' AND descadastrado = 0 AND ultima_msg_cliente_em IS NOT NULL
+             AND (ultima_msg_equipe_em IS NULL OR ultima_msg_equipe_em < ultima_msg_cliente_em)"
+        )->fetchColumn();
+    } catch (Throwable $e) {
+        $aguardandoCrmMenu = 0; // CRM ainda sem as tabelas novas: aparece sem número
+    }
+    $itensMenu[] = ['crm.php', 'CRM', 'fa-comments', $aguardandoCrmMenu];
+}
+
 $itensConfiguracoesMenu = array_values(array_filter([
     ['mesas.php', 'Mesas', 'fa-chair', true],
     ['tipos-reserva.php', 'Tipos de Reserva', 'fa-tags', true],
     ['funcionarios.php', 'Funcionários', 'fa-users', nivelFuncionario() >= NIVEL_GERENTE],
     ['historico.php', 'Histórico de alterações', 'fa-clock-rotate-left', nivelFuncionario() >= NIVEL_GERENTE],
+    ['crm-configuracoes.php', 'CRM: configurações', 'fa-comments', ehDesenvolvedorAutorizado()],
     ['logs.php', 'Logs', 'fa-file-lines', ehDesenvolvedorAutorizado()],
 ], function ($item) {
     return $item[3];
@@ -74,8 +90,9 @@ $rotulosCurtosMenu = [
                 </div>
                 <button class="nav-hamburger" aria-label="Menu" aria-expanded="false"><span></span><span></span><span></span></button>
                 <ul class="funcionario-nav-links">
-                    <?php foreach ($itensMenu as [$arquivoMenu, $rotuloItemMenu, $iconeMenu]): ?>
-                        <li><a href="<?= e($arquivoMenu) ?>"<?= $paginaAtualMenu === $arquivoMenu ? ' class="is-atual" aria-current="page"' : '' ?>><i class="fa-solid <?= e($iconeMenu) ?> menu-icone"></i><?= e($rotuloItemMenu) ?></a></li>
+                    <?php foreach ($itensMenu as $itemMenu): ?>
+                        <?php [$arquivoMenu, $rotuloItemMenu, $iconeMenu] = $itemMenu; $contadorMenu = (int) ($itemMenu[3] ?? 0); ?>
+                        <li><a href="<?= e($arquivoMenu) ?>"<?= $paginaAtualMenu === $arquivoMenu ? ' class="is-atual" aria-current="page"' : '' ?>><i class="fa-solid <?= e($iconeMenu) ?> menu-icone"></i><?= e($rotuloItemMenu) ?><?php if ($contadorMenu > 0): ?> <span class="menu-contador" title="Conversas esperando resposta"><?= $contadorMenu ?></span><?php endif; ?></a></li>
                     <?php endforeach; ?>
                     <li class="menu-item-nova-reserva"><a href="<?= e($urlNovaReservaMenu) ?>" class="btn-nova-reserva-menu"><i class="fa-solid fa-plus"></i> Nova reserva</a></li>
                     <?php foreach ([

@@ -130,7 +130,7 @@ $clientes = $stmt->fetchAll();
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Clientes - Churrascaria Pampulha</title>
-    <link rel="stylesheet" href="style.css?v=20261127-3">
+    <link rel="stylesheet" href="style.css?v=20261201-6">
     <?php include __DIR__ . '/pwa-head.php'; ?>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
@@ -228,7 +228,7 @@ $clientes = $stmt->fetchAll();
                         <?php foreach ($clientes as $cliente): ?>
                             <tr>
                                 <td><?= e($cliente['nome']) ?></td>
-                                <td><?= e($cliente['telefone']) ?></td>
+                                <td><?= e($cliente['telefone']) ?> <?= function_exists('linkCrmContato') ? linkCrmContato('cliente', $cliente['id'], $cliente['telefone']) : '' ?></td>
                                 <td><span class="badge badge-info"><i class="fa-solid fa-location-dot"></i><?= e($cliente['churrascaria'] ?? CHURRASCARIA_PADRAO) ?></span></td>
                                 <td><?= $cliente['data_nascimento'] ? e(date('d/m/Y', strtotime($cliente['data_nascimento']))) : '-' ?></td>
                                 <td class="reserva-acoes-col">

@@ -594,6 +594,24 @@ function ehDesenvolvedorAutorizado(): bool
         && strcasecmp((string) ($_SESSION['funcionario_usuario'] ?? ''), USUARIO_DESENVOLVEDOR) === 0;
 }
 
+/**
+ * Ícone do WhatsApp que abre no CRM a conversa do telefone deste cliente ou reserva (ou a "Nova conversa"
+ * já preenchida). $tipo: 'cliente' ou 'reserva'. O endereço leva só o id, nunca o telefone (o endereço
+ * entra nos logs). Enquanto o CRM for só do desenvolvedor, os outros funcionários não veem nada.
+ * Usa title/aria-label (sem texto), para não mudar o texto da célula que as buscas da tela leem.
+ */
+function linkCrmContato(string $tipo, $id, ?string $telefone): string
+{
+    $digitos = preg_replace('/\D+/', '', (string) $telefone) ?? '';
+    if ((int) $id < 1 || strlen($digitos) < 10 || !ehDesenvolvedorAutorizado()) {
+        return '';
+    }
+
+    $url = 'crm.php?' . http_build_query([$tipo === 'reserva' ? 'abrir_reserva' : 'abrir_cliente' => (int) $id]);
+
+    return '<a href="' . e($url) . '" class="link-crm" title="Conversar pelo CRM (WhatsApp)" aria-label="Conversar pelo CRM (WhatsApp)"><i class="fa-brands fa-whatsapp" aria-hidden="true"></i></a>';
+}
+
 function exigirDesenvolvedor(): void
 {
     exigirLogin();

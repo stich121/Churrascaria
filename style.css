@@ -4089,3 +4089,1035 @@ h1, h2, h3, h4 {
         width: 35%;
     }
 }
+
+/* ===== CRM (crm.php e crm-configuracoes.php; só o desenvolvedor nesta fase) ===== */
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+.crm-pagina {
+    padding: 16px;
+    min-height: 0;
+}
+
+.crm-container {
+    max-width: 1600px;
+    margin: 0 auto;
+}
+
+.crm-faixa {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    padding: 0.7rem 1rem;
+    border-radius: 10px;
+    margin: 0 0 12px;
+    font-size: 0.9rem;
+    line-height: 1.4;
+}
+
+.crm-faixa i {
+    margin-top: 0.2rem;
+}
+
+.crm-faixa--aviso { background: #fff4e0; color: #7a4a00; border: 1px solid #f3d29b; }
+.crm-faixa--erro { background: #fdecec; color: #9b1c1c; border: 1px solid #f3b8b8; }
+.crm-faixa--ok { background: #e7f5ea; color: #1f6a2c; border: 1px solid #b9e0c1; }
+.crm-faixa a { color: inherit; font-weight: 700; }
+
+.crm-layout {
+    display: grid;
+    grid-template-columns: 340px minmax(0, 1fr) 300px;
+    gap: 12px;
+    height: calc(100vh - 190px);
+    height: calc(100dvh - 190px);
+    min-height: 520px;
+}
+
+.crm-layout:not(.crm-layout--com-conversa) {
+    grid-template-columns: 340px minmax(0, 1fr);
+}
+
+.crm-coluna {
+    background: #fff;
+    border-radius: 14px;
+    box-shadow: var(--shadow-sm);
+    border: 1px solid rgba(0, 0, 0, 0.05);
+    min-height: 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.crm-coluna-ficha {
+    overflow-y: auto;
+    padding: 12px 14px;
+    gap: 4px;
+}
+
+/* Lista */
+.crm-lista-cabecalho {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 12px 14px 8px;
+}
+
+.painel-reservas .crm-lista-cabecalho h2 {
+    font-size: 1.15rem;
+    color: var(--secondary-color);
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin: 0;
+    text-align: left;
+}
+
+.crm-lista-cabecalho .badge { font-size: 0.6rem; }
+
+.crm-lista-acoes { display: flex; gap: 6px; flex-shrink: 0; }
+.crm-lista-acoes .btn { padding: 0.45rem 0.7rem; font-size: 0.82rem; }
+.crm-lista-acoes .btn i { margin-right: 0.3rem; }
+.crm-lista-acoes .btn-outline i { margin-right: 0; }
+.crm-lista-acoes .btn:hover { transform: none; }
+
+.crm-filtros {
+    padding: 0 14px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.crm-filtros input,
+.crm-filtros select,
+.crm-campo input,
+.crm-campo select,
+.crm-campo textarea,
+.crm-form textarea,
+.crm-form--linha input[type="text"],
+.crm-copiar input {
+    width: 100%;
+    padding: 0.55rem 0.7rem;
+    border: 2px solid #e5e5e5;
+    border-radius: 9px;
+    font: inherit;
+    font-size: 0.9rem;
+    background: #fafafa;
+}
+
+.crm-filtros input:focus,
+.crm-filtros select:focus,
+.crm-campo input:focus,
+.crm-campo select:focus,
+.crm-campo textarea:focus,
+.crm-form textarea:focus,
+.crm-form-envio textarea:focus {
+    outline: none;
+    border-color: var(--primary-color);
+    background: #fff;
+}
+
+.crm-filtros-linha { display: flex; gap: 6px; }
+.crm-filtros-linha select { flex: 1; min-width: 0; }
+
+.crm-abas {
+    display: flex;
+    gap: 2px;
+    padding: 0 10px;
+    border-bottom: 1px solid #eee;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.crm-aba {
+    padding: 0.5rem 0.6rem;
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--text-light);
+    text-decoration: none;
+    white-space: nowrap;
+    border-bottom: 3px solid transparent;
+}
+
+.crm-aba.is-ativa { color: var(--primary-color); border-bottom-color: var(--primary-color); }
+
+.crm-lista { overflow-y: auto; flex: 1; }
+.crm-lista-itens { list-style: none; margin: 0; padding: 0; }
+
+.crm-item {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 10px 14px;
+    border-bottom: 1px solid #f1f1f1;
+    text-decoration: none;
+    color: var(--text-dark);
+    border-left: 3px solid transparent;
+}
+
+.crm-item:hover { background: #faf6f4; }
+.crm-item.is-atual { background: #fbefe9; border-left-color: var(--primary-color); }
+.crm-item-topo { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.crm-item-nome { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.93rem; }
+.crm-item--nao-lida .crm-item-nome { font-weight: 800; }
+.crm-item-hora { font-size: 0.75rem; color: var(--text-light); flex-shrink: 0; }
+.crm-item-previa { font-size: 0.83rem; color: var(--text-light); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.crm-item--nao-lida .crm-item-previa { color: var(--text-dark); }
+.crm-item-selos { display: flex; flex-wrap: wrap; gap: 4px; }
+.crm-item-selos:empty { display: none; }
+
+.crm-nao-lidas {
+    background: var(--primary-color);
+    color: #fff;
+    border-radius: 999px;
+    font-size: 0.7rem;
+    font-weight: 800;
+    padding: 0.1rem 0.45rem;
+    min-width: 1.3rem;
+    text-align: center;
+}
+
+.crm-canal { display: inline-flex; align-items: center; gap: 0.25rem; font-size: 0.85rem; font-weight: 600; }
+.crm-canal--whatsapp i { color: #1f8f4e; }
+.crm-canal--messenger i { color: #1b6fd1; }
+.crm-canal--instagram i { color: #b5307a; }
+
+.crm-selo {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    font-size: 0.7rem;
+    font-weight: 700;
+    padding: 0.12rem 0.45rem;
+    border-radius: 999px;
+}
+
+.crm-selo--verde { background: #e3f3e6; color: #1f6a2c; }
+.crm-selo--vermelho { background: #fdecec; color: #9b1c1c; }
+.crm-selo--ambar { background: #fff2dc; color: #8a4f00; }
+.crm-selo--cinza { background: #efefef; color: #555; }
+
+.crm-etiqueta {
+    display: inline-block;
+    font-size: 0.7rem;
+    font-weight: 700;
+    padding: 0.12rem 0.45rem;
+    border-radius: 999px;
+    color: var(--etiqueta-cor);
+    background: #fff;
+    border: 1px solid var(--etiqueta-cor);
+}
+
+.crm-vazio { padding: 1.2rem 14px; color: var(--text-light); font-size: 0.9rem; }
+
+.crm-vazio-grande {
+    margin: auto;
+    text-align: center;
+    color: var(--text-light);
+    padding: 2rem;
+}
+
+.crm-vazio-grande i { font-size: 3rem; opacity: 0.4; margin-bottom: 0.8rem; }
+
+/* Conversa */
+.crm-conversa-cabecalho {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    border-bottom: 1px solid #eee;
+    flex-wrap: wrap;
+}
+
+.crm-conversa-cabecalho h3 { font-size: 1.05rem; margin: 0; color: var(--text-dark); }
+.crm-conversa-titulo { flex: 1; min-width: 0; }
+.crm-conversa-titulo h3 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.crm-conversa-titulo p { margin: 0; font-size: 0.82rem; color: var(--text-light); }
+.crm-conversa-acoes { display: flex; gap: 6px; flex-wrap: wrap; }
+.crm-conversa-acoes .btn { padding: 0.4rem 0.65rem; font-size: 0.8rem; border-width: 1px; }
+.crm-conversa-acoes .btn:hover { transform: none; }
+.crm-conversa-acoes .btn i { margin-right: 0.3rem; }
+
+.crm-voltar { display: none; color: var(--primary-color); text-decoration: none; font-weight: 700; }
+.crm-botao-ficha { display: none; }
+
+.crm-mensagens {
+    flex: 1;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: 14px;
+    background: #f5efe9;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.crm-dia { text-align: center; margin: 6px 0; }
+.crm-dia span { background: #fff; color: var(--text-light); font-size: 0.72rem; font-weight: 700; padding: 0.2rem 0.7rem; border-radius: 999px; box-shadow: var(--shadow-sm); }
+
+.crm-msg {
+    max-width: min(78%, 560px);
+    padding: 7px 10px 5px;
+    border-radius: 12px;
+    box-shadow: 0 1px 1px rgba(0, 0, 0, 0.08);
+    font-size: 0.92rem;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+
+.crm-msg--entrada { align-self: flex-start; background: #fff; border-top-left-radius: 3px; }
+.crm-msg--saida { align-self: flex-end; background: #fde6dc; border-top-right-radius: 3px; }
+.crm-msg--nota { align-self: center; background: #fff8d6; border: 1px dashed #d8b84a; max-width: 90%; }
+.crm-msg--falhou { background: #fdecec; }
+.crm-msg-rotulo { font-size: 0.72rem; font-weight: 700; color: var(--secondary-color); margin-bottom: 2px; }
+.crm-msg-texto a { color: #1b6fd1; }
+.crm-msg-texto--aviso { color: var(--text-light); font-style: italic; }
+.crm-msg-erro { font-size: 0.78rem; color: #9b1c1c; font-weight: 600; margin-top: 3px; }
+.crm-msg-rodape { font-size: 0.7rem; color: #8a7f78; text-align: right; margin-top: 2px; }
+.crm-msg-rodape i { margin-left: 3px; }
+.crm-lida { color: #1b6fd1; }
+.crm-falhou { color: #c0392b; }
+
+.crm-msg-sistema {
+    align-self: center;
+    font-size: 0.76rem;
+    color: #5b5048;
+    background: #ece3da;
+    padding: 0.25rem 0.75rem;
+    border-radius: 999px;
+    text-align: center;
+}
+
+.crm-msg-sistema span { opacity: 0.7; margin-left: 4px; }
+.crm-msg-midia img { max-width: 100%; max-height: 320px; border-radius: 8px; display: block; }
+.crm-msg-midia audio, .crm-msg-midia video { max-width: 100%; }
+.crm-midia-documento { display: inline-flex; gap: 0.4rem; align-items: center; font-weight: 600; color: var(--secondary-color); }
+
+.crm-compositor { border-top: 1px solid #eee; padding: 8px 12px 10px; display: flex; flex-direction: column; gap: 6px; }
+.crm-janela { font-size: 0.78rem; margin: 0; }
+.crm-janela--aberta { color: #1f6a2c; }
+.crm-janela--alerta { color: #8a4f00; }
+.crm-janela--fechada { color: #9b1c1c; }
+
+.crm-form-envio { display: flex; gap: 8px; align-items: flex-end; position: relative; }
+
+.crm-form-envio textarea {
+    flex: 1;
+    resize: vertical;
+    min-height: 44px;
+    max-height: 200px;
+    padding: 0.6rem 0.75rem;
+    border: 2px solid #e5e5e5;
+    border-radius: 12px;
+    font: inherit;
+    font-size: 0.93rem;
+}
+
+.crm-botao-enviar { padding: 0.7rem 0.9rem; border-radius: 12px; }
+.crm-botao-enviar i { margin-right: 0; }
+.crm-botao-enviar:hover { transform: none; }
+
+.crm-respostas-rapidas {
+    position: absolute;
+    bottom: calc(100% + 6px);
+    left: 0;
+    right: 0;
+    background: #fff;
+    border: 1px solid #e3e3e3;
+    border-radius: 10px;
+    box-shadow: var(--shadow-md);
+    max-height: 240px;
+    overflow-y: auto;
+    z-index: 5;
+}
+
+.crm-resposta-opcao {
+    display: block;
+    width: 100%;
+    text-align: left;
+    background: none;
+    border: 0;
+    border-bottom: 1px solid #f1f1f1;
+    padding: 0.55rem 0.75rem;
+    font: inherit;
+    font-size: 0.85rem;
+    cursor: pointer;
+}
+
+.crm-resposta-opcao:hover, .crm-resposta-opcao:focus { background: #fbefe9; }
+.crm-resposta-opcao strong { color: var(--primary-color); margin-right: 0.5rem; }
+.crm-resposta-opcao span { color: var(--text-light); }
+
+.crm-detalhe-template summary, .crm-coluna-ficha summary { cursor: pointer; font-size: 0.85rem; font-weight: 600; color: var(--secondary-color); padding: 0.3rem 0; }
+.crm-template-variaveis { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 6px; }
+.crm-template-previa { white-space: pre-wrap; background: #fde6dc; border-radius: 10px; padding: 0.6rem 0.8rem; font-size: 0.88rem; }
+
+.crm-form { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+.crm-form .btn, .crm-form--linha .btn { align-self: flex-start; padding: 0.5rem 0.9rem; font-size: 0.85rem; }
+.crm-form--linha { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; margin-bottom: 10px; }
+.crm-form--linha .crm-campo { flex: 1 1 180px; }
+.crm-campo { display: flex; flex-direction: column; gap: 4px; font-size: 0.78rem; font-weight: 600; color: var(--text-light); }
+.crm-campo--cor { flex: 0 0 90px !important; }
+.crm-campo--cor input { height: 42px; padding: 2px; }
+.crm-ajuda { font-size: 0.85rem; color: var(--text-light); margin: 4px 0; line-height: 1.45; }
+.crm-cartao { padding: 14px; overflow-y: auto; }
+
+/* Ficha */
+.crm-ficha-bloco { border-bottom: 1px solid #f0f0f0; padding: 8px 0 12px; }
+.crm-ficha-bloco:last-child { border-bottom: 0; }
+.crm-ficha-bloco h4 { font-size: 0.92rem; color: var(--secondary-color); margin: 0 0 6px; display: flex; gap: 0.4rem; align-items: center; }
+.crm-ficha-bloco h5 { font-size: 0.82rem; margin: 10px 0 4px; }
+.crm-dados { display: grid; grid-template-columns: minmax(0, 1fr); font-size: 0.84rem; margin: 0; }
+.crm-dados dt { color: var(--text-light); font-size: 0.74rem; margin-top: 5px; }
+.crm-dados dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.crm-links-ficha { display: flex; flex-wrap: wrap; gap: 10px; font-size: 0.84rem; margin: 8px 0 0; }
+.crm-links-ficha a { color: var(--primary-color); font-weight: 600; text-decoration: none; }
+.crm-reservas { list-style: none; padding: 0; margin: 0 0 6px; font-size: 0.8rem; }
+.crm-reservas li { padding: 4px 0; border-bottom: 1px dashed #eee; }
+.crm-reservas span { color: var(--text-light); }
+.crm-resultado-clientes { list-style: none; padding: 0; margin: 4px 0 0; border-radius: 8px; overflow: hidden; }
+.crm-etiquetas-opcoes { display: flex; flex-wrap: wrap; gap: 6px 10px; }
+.crm-etiquetas-opcoes label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+
+.crm-link-botao {
+    background: none;
+    border: 0;
+    padding: 0.3rem 0;
+    font: inherit;
+    font-size: 0.82rem;
+    color: #9b1c1c;
+    cursor: pointer;
+    text-decoration: underline;
+}
+
+/* Configurações */
+.crm-config .reserva-form-card { padding: 1.5rem 1.6rem; margin-bottom: 1.5rem; }
+.crm-config h4 { font-size: 1rem; color: var(--secondary-color); margin: 1.2rem 0 0.5rem; display: flex; align-items: center; gap: 0.4rem; }
+.crm-config-grade { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0 24px; }
+.crm-botoes { display: flex; flex-wrap: wrap; gap: 8px; }
+.crm-config .btn-sm { padding: 0.5rem 0.9rem; font-size: 0.85rem; }
+.crm-tabela-rolagem { overflow-x: auto; }
+.crm-tabela { width: 100%; border-collapse: collapse; font-size: 0.86rem; margin: 10px 0; }
+.crm-tabela th, .crm-tabela td { text-align: left; padding: 0.5rem 0.6rem; border-bottom: 1px solid #eee; vertical-align: top; }
+.crm-tabela thead th { background: #faf6f4; color: var(--secondary-color); }
+.crm-tabela tfoot th { background: #faf6f4; }
+.crm-tabela tfoot th:last-child { white-space: nowrap; }
+.crm-tabela td code { overflow-wrap: anywhere; }
+.crm-tabela-texto { min-width: 220px; }
+.crm-copiar { display: flex; gap: 8px; margin: 6px 0; }
+.crm-copiar input { flex: 1; min-width: 0; }
+.crm-lista-config { list-style: none; padding: 0; margin: 10px 0 0; }
+.crm-lista-config li { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 8px 0; border-bottom: 1px solid #f0f0f0; }
+.crm-form-separado { margin-top: 12px; }
+
+/* Casarão Itaú: mesma troca de cor do resto da área do funcionário */
+.painel-reservas--casarao .crm-item.is-atual { background: #e8f3ea; border-left-color: #1b5e20; }
+.painel-reservas--casarao .crm-aba.is-ativa { color: #1b5e20; border-bottom-color: #1b5e20; }
+.painel-reservas--casarao .crm-msg--saida { background: #dcefdc; }
+.painel-reservas--casarao .crm-nao-lidas { background: #1b5e20; }
+
+/* Telas médias: a ficha sai da lateral e abre pelo botão "Ficha" do cabeçalho */
+@media (max-width: 1200px) {
+    .crm-layout.crm-layout--com-conversa { grid-template-columns: 300px minmax(0, 1fr); }
+    .crm-layout--com-conversa .crm-coluna-ficha { display: none; }
+    .crm-botao-ficha { display: inline-block; }
+    .crm-layout--com-conversa.crm-ficha-aberta { grid-template-columns: 300px minmax(0, 1fr) 300px; }
+    .crm-layout--com-conversa.crm-ficha-aberta .crm-coluna-ficha { display: flex; }
+}
+
+/* Celular: uma tela de cada vez (lista, conversa ou ficha), como no Projeto-X */
+@media (max-width: 900px) {
+    .crm-pagina { padding: 8px; }
+    .crm-layout,
+    .crm-layout:not(.crm-layout--com-conversa),
+    .crm-layout.crm-layout--com-conversa,
+    .crm-layout--com-conversa.crm-ficha-aberta {
+        grid-template-columns: minmax(0, 1fr);
+        height: calc(100vh - 150px);
+        height: calc(100dvh - 150px);
+        min-height: 460px;
+    }
+    .crm-layout--com-conversa .crm-coluna-lista { display: none; }
+    .crm-layout--com-conversa.crm-ficha-aberta .crm-coluna-conversa { display: none; }
+    .crm-layout:not(.crm-layout--com-conversa) .crm-coluna-conversa { display: none; }
+    .crm-layout--nova .crm-coluna-conversa { display: flex !important; }
+    .crm-layout--nova .crm-coluna-lista { display: none; }
+    .crm-voltar { display: inline-flex; align-items: center; gap: 0.3rem; min-height: 44px; min-width: 32px; }
+    .pagina-crm .fab-nova-reserva { display: none; }
+    .crm-conversa-cabecalho { padding: 6px 10px; gap: 6px; }
+    .crm-conversa-titulo { flex: 1 1 160px; }
+    .crm-conversa-titulo p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .crm-rotulo-botao { display: none; }
+    .crm-conversa-acoes .btn i { margin-right: 0; }
+    .crm-conversa-acoes .btn { min-height: 40px; min-width: 40px; }
+    .crm-msg { max-width: 88%; }
+    .crm-config .reserva-form-card { padding: 1.1rem; }
+    .crm-lista-config li { flex-direction: column; gap: 4px; }
+}
+
+/* ===== CRM: revisão de 01/12/2026 (envio sem recarregar, reservas na ficha, envios em lote, automações) ===== */
+.crm-layout {
+    height: calc(100vh - 236px);
+    height: calc(100dvh - 236px);
+}
+
+/* Navegação entre Conversas, Envios e Configurações */
+.crm-topo {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin: 0 0 10px;
+    flex-wrap: wrap;
+}
+
+.crm-nav { display: flex; gap: 4px; flex-wrap: wrap; }
+
+.crm-nav-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.45rem 0.85rem;
+    border-radius: 999px;
+    text-decoration: none;
+    font-weight: 700;
+    font-size: 0.88rem;
+    color: var(--secondary-color);
+    background: #fff;
+    box-shadow: var(--shadow-sm);
+    transition-property: background-color, color, scale;
+    transition-duration: 0.15s;
+}
+
+.crm-nav-item:hover { background: #fbefe9; }
+.crm-nav-item:active { scale: 0.96; }
+.crm-nav-item.is-ativa { background: var(--primary-color); color: #fff; }
+
+.crm-contador,
+.crm-aba-contador {
+    display: inline-block;
+    min-width: 1.35rem;
+    padding: 0.05rem 0.4rem;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 800;
+    text-align: center;
+    background: #f0a500;
+    color: #3a2600;
+    font-variant-numeric: tabular-nums;
+}
+
+.crm-contador[hidden],
+.crm-aba-contador[hidden] { display: none; }
+.crm-nav-item.is-ativa .crm-contador { background: #fff; color: var(--primary-color); }
+
+.crm-topo-ferramentas { display: flex; gap: 6px; }
+
+.crm-botao-icone {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    min-height: 38px;
+    padding: 0.4rem 0.75rem;
+    border: 1px solid #e6dcd6;
+    border-radius: 999px;
+    background: #fff;
+    color: var(--text-dark);
+    font: inherit;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition-property: background-color, color, border-color, scale;
+    transition-duration: 0.15s;
+}
+
+.crm-botao-icone:active { scale: 0.96; }
+.crm-botao-icone.is-ligado { background: #e7f5ea; border-color: #9fd0aa; color: #1f6a2c; }
+
+.crm-atalhos {
+    background: #fff;
+    border-radius: 12px;
+    box-shadow: var(--shadow-md);
+    padding: 12px 16px;
+    margin: 0 0 10px;
+    font-size: 0.86rem;
+}
+
+.crm-atalhos ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 4px 18px; }
+
+.pagina-crm kbd,
+.crm-config kbd {
+    display: inline-block;
+    padding: 0.05rem 0.4rem;
+    border: 1px solid #d9cfc9;
+    border-bottom-width: 2px;
+    border-radius: 5px;
+    background: #faf6f4;
+    font: inherit;
+    font-size: 0.78em;
+    font-weight: 700;
+    line-height: 1.4;
+}
+
+.crm-faixa > span { flex: 1; }
+
+/* Abas da lista com contador e selos novos */
+.crm-aba { display: inline-flex; align-items: center; gap: 0.3rem; }
+.crm-selo--espera { background: #fff2dc; color: #8a4f00; }
+.crm-selo--aniversario { background: #fde7f3; color: #9c2167; }
+.crm-selo--destaque { background: #9c2167; color: #fff; }
+.crm-selo--reserva { background: #e6effc; color: #1d4f91; }
+.crm-selo--azul { background: #e6effc; color: #1d4f91; }
+.crm-selo--sugestao { background: #efe8fd; color: #5b2bb5; margin-left: 0.3rem; }
+.crm-conversa-selos { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
+
+/* Painel do dia (nenhuma conversa aberta) */
+.crm-painel-dia { padding: 18px; overflow-y: auto; }
+.painel-reservas .crm-painel-dia h3 { font-size: 1.05rem; color: var(--secondary-color); margin: 0 0 14px; text-align: left; text-wrap: balance; }
+.crm-cartoes-dia { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
+
+.crm-cartao-dia {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    grid-template-areas: "icone numero" "texto texto" "acao acao";
+    align-items: center;
+    gap: 2px 10px;
+    padding: 14px;
+    border-radius: 14px;
+    background: #faf6f4;
+    color: var(--text-dark);
+    text-decoration: none;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.04);
+    transition-property: box-shadow, translate;
+    transition-duration: 0.15s;
+}
+
+.crm-cartao-dia:hover { box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.06), var(--shadow-sm); translate: 0 -1px; }
+.crm-cartao-dia > i { grid-area: icone; font-size: 1.2rem; color: var(--secondary-color); }
+.crm-cartao-dia strong { grid-area: numero; font-size: 1.6rem; line-height: 1; font-variant-numeric: tabular-nums; }
+.crm-cartao-dia span { grid-area: texto; font-size: 0.82rem; color: var(--text-light); }
+.crm-cartao-dia em { grid-area: acao; font-style: normal; font-size: 0.8rem; font-weight: 700; color: var(--primary-color); margin-top: 4px; }
+.crm-cartao-dia--alerta { background: #fff4e0; }
+.crm-cartao-dia--alerta > i, .crm-cartao-dia--alerta strong { color: #8a4f00; }
+.crm-cartao-dia--acao { background: #fdecef; box-shadow: 0 0 0 1px #f5c2cc; }
+.crm-dica-teclado { margin-top: 16px; }
+
+/* Avisos rápidos (toasts) */
+.crm-toasts {
+    position: fixed;
+    left: 50%;
+    bottom: 18px;
+    translate: -50% 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    z-index: 1200;
+    pointer-events: none;
+    width: min(92vw, 520px);
+}
+
+.crm-toast {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.55rem;
+    padding: 0.65rem 0.95rem;
+    border-radius: 12px;
+    background: #1f2a24;
+    color: #fff;
+    font-size: 0.88rem;
+    box-shadow: var(--shadow-md);
+    pointer-events: auto;
+    animation: crm-toast-entrar 0.22s cubic-bezier(0.2, 0, 0, 1);
+    transition-property: opacity, translate;
+    transition-duration: 0.25s;
+}
+
+.crm-toast i { margin-top: 0.2rem; }
+.crm-toast--ok i { color: #7ee2a0; }
+.crm-toast--info { background: #1d2f4a; }
+.crm-toast--info i { color: #9cc3ff; }
+.crm-toast--erro { background: #7d1a1a; }
+.crm-toast.is-saindo { opacity: 0; translate: 0 6px; }
+
+@keyframes crm-toast-entrar {
+    from { opacity: 0; translate: 0 10px; }
+    to { opacity: 1; translate: 0 0; }
+}
+
+/* Mensagens: enviando, automática, botões do modelo e alerta do sistema */
+.crm-msg--pendente { opacity: 0.65; }
+.crm-msg--pendente .crm-msg-texto { white-space: pre-wrap; }
+.crm-msg--automatica { background: #eef3f6; }
+.crm-msg-botoes { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+
+.crm-msg-botao {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.25rem 0.65rem;
+    border-radius: 999px;
+    border: 1px solid #d4c6bf;
+    background: #fff;
+    color: #1b6fd1;
+    font: inherit;
+    font-size: 0.8rem;
+    font-weight: 600;
+}
+
+.crm-msg-botao--simular { cursor: pointer; border-style: dashed; border-color: #1b6fd1; transition-property: scale, background-color; transition-duration: 0.15s; }
+.crm-msg-botao--simular:hover { background: #eef5ff; }
+.crm-msg-botao--simular:active { scale: 0.96; }
+.crm-msg-sistema--alerta { background: #fde2c0; color: #7a3d00; font-weight: 700; }
+
+/* Compositor */
+.crm-botao-ferramenta {
+    flex-shrink: 0;
+    width: 42px;
+    height: 44px;
+    border: 2px solid #eee3dd;
+    border-radius: 12px;
+    background: #faf6f4;
+    color: #b8860b;
+    cursor: pointer;
+    font-size: 1rem;
+    transition-property: background-color, scale;
+    transition-duration: 0.15s;
+}
+
+.crm-botao-ferramenta:hover { background: #fff3d6; }
+.crm-botao-ferramenta:active { scale: 0.96; }
+.crm-form-envio textarea { overflow-y: auto; }
+.crm-compositor-rodape { display: flex; justify-content: space-between; gap: 8px; font-size: 0.72rem; color: var(--text-light); }
+.crm-contador-caracteres { font-variant-numeric: tabular-nums; font-weight: 700; }
+.crm-contador-caracteres.is-limite { color: #9b1c1c; }
+.crm-janela--acabando { color: #8a4f00; font-weight: 700; }
+.crm-janela .crm-link-botao { margin-left: 0.4rem; }
+.crm-link-botao--acao { color: var(--primary-color); font-weight: 700; text-decoration: none; }
+.crm-link-botao--acao:hover { text-decoration: underline; }
+.crm-resposta-opcao.is-ativa { background: #fbefe9; box-shadow: inset 3px 0 0 var(--primary-color); }
+.crm-respostas-vazio { padding: 0.5rem 0.75rem; margin: 0; }
+
+/* Ficha: cliente, resumo e reservas */
+.crm-ficha-nome { margin: 0 0 6px; display: flex; flex-direction: column; font-size: 0.9rem; }
+.crm-ficha-nome span { font-size: 0.8rem; color: var(--text-light); }
+
+.crm-aniversario {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 8px;
+    border-radius: 10px;
+    background: #faf6f4;
+    font-size: 0.82rem;
+    margin-bottom: 8px;
+}
+
+.crm-aniversario > i { color: #9c2167; }
+.crm-aniversario--perto { background: #fde7f3; }
+.crm-aniversario form { margin-left: auto; }
+
+.crm-botao-mini {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.3rem 0.6rem;
+    border-radius: 8px;
+    border: 1px solid #e3d6cf;
+    background: #fff;
+    color: var(--secondary-color);
+    font: inherit;
+    font-size: 0.76rem;
+    font-weight: 700;
+    cursor: pointer;
+    text-decoration: none;
+    min-height: 32px;
+    transition-property: background-color, scale;
+    transition-duration: 0.15s;
+}
+
+.crm-botao-mini:hover { background: #fbefe9; }
+.crm-botao-mini:active { scale: 0.96; }
+.crm-botao-mini--verde { color: #1f6a2c; border-color: #b9e0c1; }
+.crm-botao-mini--verde:hover { background: #e7f5ea; }
+.crm-botao-mini--vermelho { color: #9b1c1c; border-color: #f3c4c4; }
+.crm-botao-mini--vermelho:hover { background: #fdecec; }
+
+.crm-resumo-cliente {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+    margin: 0 0 8px;
+    text-align: center;
+}
+
+.crm-resumo-cliente > div { background: #faf6f4; border-radius: 8px; padding: 5px 2px; }
+.crm-resumo-cliente dt { font-size: 0.66rem; color: var(--text-light); }
+.crm-resumo-cliente dd { margin: 0; font-weight: 800; font-size: 0.88rem; font-variant-numeric: tabular-nums; }
+.crm-resumo-cliente .crm-resumo-largo { grid-column: 1 / -1; }
+
+.crm-reservas-proximas { list-style: none; padding: 0; margin: 0 0 8px; display: flex; flex-direction: column; gap: 6px; }
+
+.crm-reserva-cartao {
+    border-radius: 10px;
+    padding: 8px 9px;
+    background: #fffaf2;
+    box-shadow: inset 3px 0 0 #f0a500, 0 0 0 1px rgba(0, 0, 0, 0.05);
+    font-size: 0.8rem;
+}
+
+.crm-reserva-cartao.is-confirmada { background: #f3fbf5; box-shadow: inset 3px 0 0 #2e8b47, 0 0 0 1px rgba(0, 0, 0, 0.05); }
+.crm-reserva-topo { display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; }
+.crm-reserva-info { color: var(--text-light); margin: 2px 0 4px; }
+.crm-reserva-lembrete { font-size: 0.74rem; color: #1d4f91; margin-bottom: 4px; }
+.crm-reserva-acoes { display: flex; flex-wrap: wrap; gap: 4px; }
+.crm-reserva-acoes form { margin: 0; }
+
+.crm-nova-reserva { margin: 6px 0; border-radius: 10px; background: #faf6f4; padding: 4px 8px 8px; }
+.crm-nova-reserva[open] { box-shadow: 0 0 0 1px #ead8cf; }
+
+.crm-sugestao {
+    font-size: 0.78rem;
+    background: #efe8fd;
+    color: #4a2394;
+    border-radius: 8px;
+    padding: 6px 8px;
+    margin: 4px 0;
+    overflow-wrap: anywhere;
+}
+
+.crm-form-grade { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.crm-campo--largo { grid-column: 1 / -1; }
+.crm-form-grade .crm-campo input,
+.crm-form-grade .crm-campo select { padding: 0.45rem 0.55rem; font-size: 0.85rem; }
+
+.crm-check { display: flex; align-items: flex-start; gap: 0.45rem; font-size: 0.82rem; cursor: pointer; }
+.crm-check input { margin-top: 0.2rem; accent-color: var(--primary-color); }
+.crm-check--desligado { color: var(--text-light); cursor: default; }
+.crm-check--alerta { background: #fff4e0; border-radius: 8px; padding: 6px 8px; color: #7a4a00; font-weight: 600; }
+.crm-check--filtro { align-self: center; }
+.crm-reservas-anteriores { margin-top: 6px; }
+
+.crm-etiquetas-opcoes .crm-etiqueta-opcao {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.25rem 0.6rem;
+    border-radius: 999px;
+    border: 1px solid var(--etiqueta-cor);
+    color: var(--etiqueta-cor);
+    background: #fff;
+    font-size: 0.76rem;
+    font-weight: 700;
+    cursor: pointer;
+    position: relative;
+    transition-property: background-color, color, scale;
+    transition-duration: 0.15s;
+}
+
+.crm-etiquetas-opcoes .crm-etiqueta-opcao:active { scale: 0.96; }
+.crm-etiquetas-opcoes .crm-etiqueta-opcao.is-marcada { background: var(--etiqueta-cor); color: #fff; }
+.crm-js .crm-etiqueta-opcao input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.crm-js .crm-etiqueta-opcao:focus-within { outline: 2px solid var(--etiqueta-cor); outline-offset: 2px; }
+.crm-js .crm-sem-js { display: none; }
+.crm-busca-cliente .crm-resultado-clientes { margin-bottom: 4px; }
+
+/* Envios em lote */
+.crm-envios-abas { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 14px; }
+
+.crm-envios-aba {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.55rem 1rem;
+    border-radius: 12px;
+    background: #fff;
+    box-shadow: var(--shadow-sm);
+    text-decoration: none;
+    font-weight: 700;
+    font-size: 0.9rem;
+    color: var(--secondary-color);
+}
+
+.crm-envios-aba.is-ativa { background: var(--secondary-color); color: #fff; }
+.crm-envios-filtros { margin-bottom: 0; }
+.crm-envios-filtros .crm-campo { flex: 0 1 200px; }
+.crm-data-setas { display: flex; align-items: center; gap: 4px; }
+.crm-data-setas a { color: var(--secondary-color); padding: 0.4rem; }
+
+.crm-envio-modelo { margin-top: 14px; display: flex; flex-direction: column; gap: 6px; }
+.crm-envio-modelo > div:first-child { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.crm-form-inline { display: inline; margin: 0; }
+.crm-envios-resumo { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.painel-reservas .crm-envios-resumo h3 { font-size: 1rem; margin: 0; text-align: left; color: var(--secondary-color); }
+.crm-tabela-envios td { vertical-align: middle; }
+.crm-coluna-check { width: 36px; text-align: center !important; }
+.crm-coluna-check input { width: 18px; height: 18px; accent-color: var(--primary-color); }
+.crm-tabela-envios tr.is-marcada td { background: #fffaf6; }
+.crm-linha--bloqueada td { color: #9a9a9a; }
+.crm-link-conversa { color: var(--secondary-color); padding: 0.3rem; }
+.crm-tabela tr.is-atual td { background: #fbefe9; }
+.crm-acoes-lote { white-space: nowrap; }
+.crm-acoes-lote > * { margin-right: 0.4rem; }
+
+.crm-envios-rodape {
+    position: sticky;
+    bottom: 10px;
+    z-index: 5;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 16px;
+    padding: 12px 16px;
+    border-radius: 14px;
+    background: #fff;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.05), var(--shadow-md);
+    margin-bottom: 1.5rem;
+}
+
+.crm-envios-conta { flex: 1 1 220px; font-size: 0.92rem; font-variant-numeric: tabular-nums; }
+.crm-envios-rodape .btn { margin-left: auto; }
+.crm-campo--curto { flex: 0 1 220px !important; }
+
+.crm-progresso { background: #fff; border-radius: 14px; box-shadow: var(--shadow-sm); padding: 14px 16px; margin-bottom: 1.5rem; }
+.crm-progresso-barra { height: 10px; border-radius: 999px; background: #f1e7e2; overflow: hidden; }
+.crm-progresso-barra span { display: block; height: 100%; width: 0; background: var(--primary-color); transition: width 0.3s ease; }
+.crm-progresso p { margin: 8px 0 0; font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+.crm-lista-dicas { padding-left: 1.1rem; }
+
+/* Configurações: sumário, automações, horário e variáveis dos modelos */
+.crm-sumario { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px; }
+.crm-sumario a { font-size: 0.82rem; font-weight: 700; color: var(--secondary-color); background: #fff; border-radius: 999px; padding: 0.3rem 0.75rem; text-decoration: none; box-shadow: var(--shadow-sm); }
+.crm-campo small { font-weight: 400; color: var(--text-light); }
+.crm-automacoes .crm-campo textarea { resize: vertical; }
+
+.crm-interruptor { display: flex; align-items: flex-start; gap: 0.55rem; font-size: 0.88rem; cursor: pointer; margin: 4px 0; }
+
+.crm-interruptor input {
+    appearance: none;
+    flex-shrink: 0;
+    width: 40px;
+    height: 22px;
+    border-radius: 999px;
+    background: #d8cfca;
+    position: relative;
+    cursor: pointer;
+    transition: background-color 0.2s;
+}
+
+.crm-interruptor input::after {
+    content: "";
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+    transition: translate 0.2s cubic-bezier(0.2, 0, 0, 1);
+}
+
+.crm-interruptor input:checked { background: #2e8b47; }
+.crm-interruptor input:checked::after { translate: 18px 0; }
+.crm-interruptor input:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
+.crm-horarios { max-width: 520px; }
+.crm-horarios input[type="time"] { padding: 0.3rem; border: 1px solid #e0e0e0; border-radius: 6px; font: inherit; }
+.crm-mapa-celula { min-width: 260px; }
+.crm-mapa-variaveis { display: flex; flex-direction: column; gap: 4px; }
+.crm-mapa-linha { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 4px; align-items: center; }
+.crm-mapa-linha span { font-weight: 800; font-size: 0.8rem; color: var(--secondary-color); }
+.crm-mapa-linha select,
+.crm-mapa-linha input { font: inherit; font-size: 0.8rem; padding: 0.3rem; border: 1px solid #e0e0e0; border-radius: 6px; min-width: 0; }
+.crm-mapa-linha input { grid-column: 2; }
+.crm-mapa-variaveis .btn { align-self: flex-start; padding: 0.35rem 0.7rem; font-size: 0.8rem; }
+.crm-resposta-editar { background: none; border: 0; padding: 0; text-align: left; font: inherit; cursor: pointer; flex: 1; }
+.crm-resposta-editar:hover strong { text-decoration: underline; }
+
+/* Atalho para o CRM nas telas de Clientes, Reservas e Dashboard (só o desenvolvedor vê) */
+.link-crm { color: #1f8f4e; margin-left: 0.25rem; text-decoration: none; }
+.link-crm:hover { color: #146637; }
+
+/* Casarão Itaú */
+.painel-reservas--casarao .crm-nav-item.is-ativa,
+.painel-reservas--casarao .crm-envios-aba.is-ativa { background: #1b5e20; }
+.painel-reservas--casarao .crm-nav-item.is-ativa .crm-contador { color: #1b5e20; }
+.painel-reservas--casarao .crm-progresso-barra span { background: #1b5e20; }
+
+@media (max-width: 900px) {
+    .crm-layout,
+    .crm-layout:not(.crm-layout--com-conversa),
+    .crm-layout.crm-layout--com-conversa,
+    .crm-layout--com-conversa.crm-ficha-aberta {
+        height: calc(100vh - 196px);
+        height: calc(100dvh - 196px);
+    }
+    .crm-topo { margin-bottom: 6px; }
+    .crm-nav-item { padding: 0.4rem 0.7rem; font-size: 0.82rem; }
+    .crm-topo-ferramentas .crm-rotulo-botao { display: none; }
+    .crm-compositor-rodape #crm-dica-envio { display: none; }
+    .crm-cartoes-dia { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .crm-cartao-dia { padding: 12px; }
+    .crm-form-grade { grid-template-columns: minmax(0, 1fr); }
+    .crm-envios-rodape .btn { margin-left: 0; width: 100%; justify-content: center; }
+    .crm-envios-aba { padding: 0.5rem 0.75rem; font-size: 0.84rem; }
+}
+
+@media (max-width: 420px) {
+    .crm-cartoes-dia { grid-template-columns: minmax(0, 1fr); }
+    .crm-nav-item { padding: 0.4rem 0.6rem; }
+}
+
+/* Número de conversas esperando resposta no item CRM do menu (só o desenvolvedor vê) */
+.menu-contador { display: inline-block; min-width: 1.2rem; margin-left: 0.3rem; padding: 0 0.35rem; border-radius: 999px; background: #f0a500; color: #3a2600; font-size: 0.7rem; font-weight: 800; line-height: 1.35; text-align: center; font-variant-numeric: tabular-nums; }
+
+/* CRM: com faixas de aviso no topo (modo de teste, resultado da ação), a área encolhe para caber na tela */
+.crm-container:has(> .crm-faixa) .crm-layout { height: calc(100vh - 292px); height: calc(100dvh - 292px); }
+.crm-container:has(> .crm-faixa + .crm-faixa) .crm-layout { height: calc(100vh - 348px); height: calc(100dvh - 348px); }
+@media (max-width: 900px) {
+    .crm-container:has(> .crm-faixa) .crm-layout { height: calc(100vh - 252px); height: calc(100dvh - 252px); }
+    .crm-container:has(> .crm-faixa + .crm-faixa) .crm-layout { height: calc(100vh - 308px); height: calc(100dvh - 308px); }
+}
+
+/* Seções do CRM puladas por âncora (#modelos, #automacoes...) não ficam escondidas atrás do menu fixo */
+.crm-config [id] { scroll-margin-top: 160px; }
+
+/* Ficha: resumo em 6 colunas (3 números em cima; última visita e valor embaixo) e selo da reserva sem quebrar */
+.crm-resumo-cliente { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.crm-resumo-cliente > div { grid-column: span 2; }
+.crm-resumo-cliente > div.crm-resumo-meio { grid-column: span 3; }
+.crm-resumo-cliente .crm-resumo-largo { grid-column: span 3; }
+.crm-reserva-topo .crm-selo { white-space: nowrap; flex-shrink: 0; }
+
+/* Compositor com o envio de modelo aberto: rola por dentro e deixa as mensagens à vista */
+.crm-compositor { max-height: 58%; overflow-y: auto; flex-shrink: 0; }
+
+/* Celular: navegação do CRM numa linha só (itens fechados mostram só o ícone) */
+@media (max-width: 600px) {
+    .crm-topo { flex-wrap: nowrap; gap: 6px; }
+    .crm-nav { flex-wrap: nowrap; min-width: 0; }
+    .crm-nav-item:not(.is-ativa) .crm-nav-rotulo { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+    .crm-nav-item { min-height: 40px; }
+    .crm-topo-ferramentas { flex-shrink: 0; }
+    .crm-botao-icone { padding: 0.4rem 0.6rem; }
+}
+
+.crm-parabens-enviado { margin-left: auto; font-size: 0.76rem; font-weight: 700; color: #1f6a2c; }
+
+/* O botão flutuante "+ Nova reserva" cobriria a barra "Enviar" dos envios em lote */
+.pagina-crm-envios .fab-nova-reserva { display: none; }
+
+/* Caixas com rolagem própria contêm os textos de leitor de tela (.sr-only é absolute): sem isso a página alarga no celular */
+.crm-tabela-rolagem, .crm-lista, .crm-mensagens, .crm-coluna { position: relative; }

@@ -10,6 +10,25 @@ $DB_NAME = 'u654041352_Reserva';
 $DB_USER = 'TROQUE_PELO_SEU_USUARIO';
 $DB_PASS = 'TROQUE_PELA_SUA_SENHA';
 
+// ── CRM (WhatsApp, Messenger e Instagram pela API oficial da Meta) ─────────────
+// Deixe vazio enquanto não conectar: o CRM fica em "modo de teste" (nada sai para a Meta).
+// Onde achar cada valor: README, seção "CRM". Nunca suba este arquivo para o GitHub.
+$META_APP_SECRET = '';     // App da Meta > Configurações do app > Básico > Chave secreta do app
+$META_VERIFY_TOKEN = '';   // Você inventa (ex.: 40 letras e números aleatórios) e repete no painel do webhook
+$WA_PHONE_NUMBER_ID = '';  // WhatsApp > Configuração da API > Identificação do número de telefone
+$WA_WABA_ID = '';          // WhatsApp > Configuração da API > Identificação da conta do WhatsApp Business
+$WA_ACCESS_TOKEN = '';     // Token permanente de um Usuário do sistema (Gerenciador de Negócios)
+$META_PAGE_ID = '';        // ID da Página do Facebook (Messenger)
+$META_PAGE_TOKEN = '';     // Token de acesso da Página (permanente, gerado pelo Usuário do sistema)
+$META_IG_ID = '';          // ID do Instagram profissional ligado à Página (o "Testar conexão" mostra)
+$META_GRAPH_VERSION = 'v23.0';
+// Estimativa de custo (tabela da Meta para o Brasil, em dólar por mensagem):
+$CRM_DOLAR = 5.40;
+$CRM_IOF = 0.035;
+$CRM_PRECO_UTILIDADE_USD = 0.0068;
+$CRM_PRECO_MARKETING_USD = 0.0625;
+$CRM_PRECO_AUTENTICACAO_USD = 0.0068;
+
 try {
     $pdo = new PDO(
         "mysql:host={$DB_HOST};dbname={$DB_NAME};charset=utf8mb4",

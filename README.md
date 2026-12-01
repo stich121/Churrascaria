@@ -235,3 +235,431 @@ Desenvolvido com ❤️ para a Churrascaria Pampulha
   - Testado com MariaDB temporário: criar/editar/confirmar/comparecimento/excluir reserva, cliente automático e
     manual, mesa, tipo de reserva, funcionário (com troca de senha e ativar/desativar); filtros, histórico de um
     registro, 1280px e 390px sem vazar a tela; atendente recebe 403 e não vê o item no menu.
+
+
+## 💬 CRM: WhatsApp, Messenger e Instagram (API oficial da Meta)
+
+Feito em 30/11/2026, a partir do CRM do Projeto-X (que é Node/TypeScript/PostgreSQL). Aqui foi **reescrito em PHP/MySQL**,
+no mesmo padrão do resto da área do funcionário, levando as regras e o desenho do Projeto-X, não o código.
+
+### Quem acessa
+
+**Só o desenvolvedor nesta primeira fase**: todas as telas do CRM usam `exigirDesenvolvedor()` (nível 4 **e** usuário
+`matheus.dias`, a mesma regra da tela Logs). Qualquer outro funcionário, inclusive nível superior, recebe 403 e não vê os
+itens no menu nem os atalhos do WhatsApp nas outras telas. Para liberar à equipe no futuro, basta trocar
+`exigirDesenvolvedor()` por `exigirNivel(...)` em `crm.php`, `crm-envios.php`, `crm-configuracoes.php` e `crm-midia.php`
+e ajustar a condição em `menu-funcionario.php` e em `linkCrmContato()` (`auth.php`).
+
+> A revisão de 01/12/2026 (integração com reservas e aniversários, envios em lote, automações e interatividade) está
+> descrita na seção **"Revisão de 01/12/2026"**, mais abaixo. Onde ela mudou algo desta parte, vale o que está lá.
+
+### Telas
+
+- **CRM** (`crm.php`, item "CRM" no menu): caixa única com as conversas dos três canais.
+  - **Lista** (esquerda): ícone do canal, nome (o do cliente cadastrado, se houver vínculo), prévia, hora, contador de
+    não lidas e selos (Cliente, Encerrada, Descadastrado, etiquetas). Busca por nome, telefone, @usuário ou texto
+    de mensagem; filtros por canal e etiqueta; abas **Todas, Não lidas, Abertas, Minhas, Encerradas**.
+  - **Conversa** (centro): histórico em balões (do contato à esquerda, da equipe à direita), separador por dia, status
+    de entrega (✓ enviada, ✓✓ entregue, ✓✓ azul lida, ❗ não enviada com o motivo, 🧪 simulada), modelos com nome e
+    categoria, respostas "fora do CRM" (eco do que alguém respondeu pelo celular/caixa da Meta), notas internas
+    (amarelas, o cliente não vê) e avisos do sistema. Fotos, áudios, vídeos e documentos aparecem dentro do balão.
+  - **Compositor**: mostra até quando a resposta é livre. Enter envia, Shift+Enter quebra a linha e `/` abre as
+    respostas rápidas (`{nome}` vira o primeiro nome do contato). No WhatsApp há também "Enviar modelo aprovado",
+    com um campo por variável e a prévia do texto.
+  - **Ações**: Assumir (vira o responsável, base da aba "Minhas"), Encerrar/Reabrir, Marcar como não lida e Ficha.
+  - **Ficha** (direita): dados do contato, renomear, **cliente vinculado** (nome, telefone, churrascaria, aniversário,
+    últimas 5 reservas, atalhos para Clientes e Nova reserva, desfazer vínculo), **vincular a um cliente** (busca por
+    nome ou telefone), **cadastrar como cliente** (grava em `clientes` e entra no Histórico de alterações como
+    "(pelo CRM)"), etiquetas e nota interna.
+  - **Nova conversa** (só WhatsApp): telefone + modelo aprovado. Se a Meta recusar, a conversa nova não fica gravada e o
+    motivo aparece em português.
+  - Atualiza sozinho a cada 8 s, sem renovar a sessão (mesmo cabeçalho do dashboard). Abrir a conversa marca como
+    lida. O título da aba mostra "(N)" com as não lidas. Quando o prazo de resposta abre ou fecha, a tela recarrega
+    sozinha para trocar o compositor, desde que nada tenha sido digitado.
+  - Celular: uma tela de cada vez (lista → conversa → ficha), com "Voltar". O botão flutuante "+ Nova reserva" fica
+    escondido no CRM para não cobrir o botão de enviar. Telas médias (até 1200px): a ficha abre pelo botão "Ficha".
+  - Com o Casarão Itaú escolhido no menu, os destaques ficam verdes como no resto do sistema.
+- **CRM: configurações** (`crm-configuracoes.php`, menu Configurações): situação de cada credencial (só "Preenchido" e o
+  fim do segredo, nunca o valor), **Testar conexão** do WhatsApp (nome verificado, número e qualidade) e da Página
+  (nome e Instagram ligado), **Assinar eventos da Página**, URL do webhook com botão Copiar, último evento recebido e
+  **Reprocessar eventos** com erro; **Modelos** (Sincronizar com a Meta, com categoria, situação e o motivo dos não
+  suportados); **Custo estimado do WhatsApp** por mês; **Etiquetas** (nome + cor); **Respostas rápidas**;
+  **Simulador de mensagem recebida** e "Apagar conversas de teste".
+
+### Regras (as mesmas do Projeto-X)
+
+- **Prazo do WhatsApp:** texto livre até 24 h depois da última mensagem do cliente; depois, só **modelo aprovado**
+  (cobrado). A mensagem do cliente reabre o prazo.
+- **Prazo do Messenger/Instagram:** livre até 24 h; das 24 h aos 7 dias, só uma pessoa responde, e a mensagem sai com a
+  etiqueta **HUMAN_AGENT** da Meta (a tela avisa e o balão mostra "Atendimento humano"); depois de 7 dias, nada sai até
+  a pessoa escrever de novo. Messenger e Instagram não têm modelos nem permitem iniciar conversa.
+- **Descadastro:** se a mensagem inteira for "SAIR", "PARAR", "STOP", "descadastrar", "não quero mais receber"...
+  (sem diferenciar acento e maiúscula), a conversa é encerrada, o contato fica bloqueado e recebe uma confirmação por
+  escrito. Frase no meio de outro texto não conta. "Reativar envios" desfaz, com aviso no histórico da conversa.
+- **Ligação com o cliente:** no WhatsApp, a conversa nova já é ligada ao cliente com o mesmo telefone (compara DDD + 8
+  últimos dígitos, então funciona mesmo quando a Meta manda o número sem o nono dígito). Messenger/Instagram não
+  informam telefone: a ligação é manual e vale para as próximas mensagens da pessoa.
+- **Uma conversa por pessoa e canal**: quando a pessoa volta a escrever, a mesma conversa reabre.
+- **Custo:** modelo de utilidade enviado dentro das 24 h é marcado como grátis; fora delas, cobrado. Marketing e
+  autenticação são sempre cobrados. Simuladas e que falharam não entram. Os preços em dólar e o câmbio ficam no
+  `config.php` (`CRM_PRECO_UTILIDADE_USD`, `CRM_PRECO_MARKETING_USD`, `CRM_PRECO_AUTENTICACAO_USD`, `CRM_DOLAR`,
+  `CRM_IOF`); padrão: US$ 0,0068, US$ 0,0625, US$ 0,0068, R$ 5,40 e 3,5%.
+
+### Segurança
+
+- **Webhook** (`webhook-meta.php`, público, sem sessão): a verificação (GET) só responde com o `META_VERIFY_TOKEN`
+  certo; o POST só é aceito com a assinatura `X-Hub-Signature-256` (HMAC-SHA256 do corpo com o `META_APP_SECRET`,
+  comparada em tempo constante). Sem app secret configurado, **nada** é aceito. Corpo acima de 2 MB é recusado.
+  Responde 200 na hora e processa depois (`fastcgi_finish_request`/`litespeed_finish_request`). Eventos de outro
+  número ou de outra Página são ignorados. O reenvio da Meta não duplica nada (hash do corpo + id de cada mensagem).
+- **Credenciais só no `config.php`** (fora da `public_html`), nunca no banco, no Git ou na tela.
+- Nada de texto, telefone ou token vai para os logs. O erro da Meta vira uma frase curta em português (a mensagem bruta,
+  que pode citar IDs da conta, nunca aparece na tela).
+- **Arquivos** (`crm-midia.php`, só o desenvolvedor): o token nunca vai ao navegador; só baixa de hosts da Meta em HTTPS
+  (fbcdn, fbsbx, cdninstagram, whatsapp.net), sem seguir redirecionamento, até 100 MB; o tipo é detectado pelo conteúdo
+  e precisa estar numa lista (imagens, áudios, vídeos, PDF, Office, texto); `nosniff`, CSP que bloqueia tudo, e
+  documento sempre como download. Uma cópia fica em `../crm-midia/` (**fora da `public_html`**, ao lado do
+  `config.php`), porque a Meta apaga os arquivos depois de um tempo.
+- Todas as ações da tela usam o token CSRF, como o resto do sistema.
+
+### Arquivos novos e alterados
+
+- `lib/Crm.php`: configuração, banco (`crmGarantirTabelas`), prazos (`crmJanela`), envio (`crmEnviarTexto`,
+  `crmEnviarTemplate`), leitura do webhook (`crmProcessarPayload`, WhatsApp, Messenger e Instagram), status de
+  entrega (nunca volta para trás: "lida" não vira "entregue"), descadastro, modelos (`crmAnalisarTemplate`,
+  `crmSincronizarTemplates`) e custo (`crmCustoMes`).
+- `lib/MetaApi.php`: chamadas à Graph API (envio, modelos, número, Página, perfil, arquivos) e tradução dos erros.
+- `lib/CrmTela.php`: HTML da lista e do histórico (usado na página e na atualização automática).
+- `crm.php`, `crm-configuracoes.php`, `crm-midia.php`, `webhook-meta.php`.
+- `menu-funcionario.php`: item **CRM** e **Configurações → CRM: configurações**, só para o desenvolvedor.
+- `schema.sql`: tabelas `crm_conversas`, `crm_mensagens`, `crm_eventos` (corpo bruto do webhook; os processados com
+  mais de 30 dias são apagados sozinhos), `crm_templates`, `crm_etiquetas`, `crm_conversa_etiquetas` e
+  `crm_respostas_rapidas`. **O sistema cria as tabelas sozinho** na primeira vez, sem precisar rodar SQL.
+- `config.example.php`: variáveis do CRM (todas vazias = modo de teste).
+- `style.css`: bloco "CRM" no fim do arquivo (classes `crm-*` e `.sr-only`). As páginas do CRM usam
+  `style.css?v=20261130-1`.
+
+### Modo de teste (como está agora)
+
+Sem `WA_ACCESS_TOKEN`/`META_PAGE_TOKEN` no `config.php`, o CRM funciona normalmente, mas **nada sai para a Meta**: o
+envio é gravado como "simulada" (🧪) e não entra no custo. Para testar, use **CRM: configurações → Simulador de
+mensagem recebida** (passa pelo mesmo caminho do webhook) e depois **Apagar conversas de teste**.
+
+### Como conectar à Meta (passo a passo)
+
+1. **Gerenciador de Negócios** (business.facebook.com): crie ou use a conta da empresa e, de preferência, faça a
+   verificação da empresa (aumenta os limites de envio).
+2. **App da Meta** (developers.facebook.com → Meus apps → Criar app → tipo "Empresa"), ligado ao Gerenciador de
+   Negócios. Adicione os produtos **WhatsApp** e **Messenger** (o Instagram entra pelo Messenger).
+3. **Número do WhatsApp:** em WhatsApp → Configuração da API, adicione o número. ⚠️ O número usado na API **não pode
+   continuar no app WhatsApp do celular**: ou se usa um número novo, ou se migra o atual (ele sai do app).
+4. **Token permanente:** Gerenciador de Negócios → Usuários → **Usuários do sistema** → criar (Admin) → atribuir o app
+   e a conta do WhatsApp → Gerar token com `whatsapp_business_messaging`, `whatsapp_business_management`,
+   `pages_messaging`, `pages_show_list`, `pages_manage_metadata`, `instagram_basic` e `instagram_manage_messages`.
+   O token da Página sai do mesmo Usuário do sistema (Página atribuída a ele).
+5. Preencha no **`config.php` do servidor** (o que fica fora da `public_html`): `META_APP_SECRET` (App → Configurações
+   → Básico), `META_VERIFY_TOKEN` (invente uma sequência longa), `WA_PHONE_NUMBER_ID`, `WA_WABA_ID`,
+   `WA_ACCESS_TOKEN`, `META_PAGE_ID`, `META_PAGE_TOKEN` e, depois do teste da Página, `META_IG_ID`.
+6. **Webhook:** copie a URL em CRM: configurações (`https://SEU-DOMINIO/webhook-meta.php`) e cadastre no app, em
+   WhatsApp → Configuração (campo `messages`) e em Messenger → Configurações (Página: `messages` e `message_echoes`;
+   Instagram: `messages`), com o mesmo token de verificação. Depois clique em **Assinar eventos da Página**.
+7. **Testar conexão** nos dois cartões, **Sincronizar modelos** e mande uma mensagem de outro celular para conferir.
+8. Instagram: a conta precisa ser **profissional**, ligada à Página, com "Permitir acesso às mensagens" ligado no app
+   do Instagram (Configurações → Mensagens).
+9. Enquanto o app da Meta estiver em modo de desenvolvimento, só quem tem papel no app conversa pelo Messenger/Instagram.
+   Para o público, o app precisa passar pela **Análise do app** da Meta (permissões de mensagens).
+
+### Testes feitos (30/11/2026)
+
+Com MariaDB temporário (XAMPP, porta 3399), o schema importado do zero e uma **Graph API simulada** local (para exercitar
+o envio de verdade, sem a Meta):
+
+- Webhook: verificação com token certo (devolve o desafio) e errado (403); POST sem assinatura e com assinatura errada
+  (403); assinado (200); reenvio do mesmo corpo e da mesma mensagem em outro corpo sem duplicar; número de outra conta
+  ignorado; texto, imagem, Messenger e Instagram (com nome buscado no perfil); "Sair!" descadastrando e confirmando;
+  status "lida" seguido de "entregue" sem voltar atrás.
+- Tela em 1440px e 390px: conversa ligada sozinha ao cliente (número sem o nono dígito), reservas na ficha, envio de
+  texto, prazo vencido mostrando só modelo (variáveis + prévia, marcado como cobrável), Messenger depois de 24 h saindo
+  com `MESSAGE_TAG`/`HUMAN_AGENT`, Instagram depois de 7 dias sem compositor, resposta rápida com `{nome}`, vincular
+  cliente, etiqueta, nova conversa recusada pela Meta (mensagem em português e nada gravado), atualização automática
+  (mensagem nova aparece sem recarregar; prazo reaberto troca o compositor), ficha no celular.
+- Configurações: credenciais mascaradas, sincronização de modelos (com os não suportados explicados), custo do mês,
+  etiqueta e resposta rápida.
+- Modo de teste sem credenciais: envio gravado como "simulada" e fora do custo.
+- Atendente: 403 em `crm.php`, `crm-configuracoes.php`, `crm-midia.php` e na busca de clientes, sem o item no menu.
+- Correção feita durante o teste: a atualização automática comparava o HTML novo com o da tela (que o navegador reescreve)
+  e redesenhava o histórico a cada 8 s; passou a comparar uma assinatura (md5) do HTML vindo do servidor.
+- **Não testado:** com a Meta de verdade (faltam conta, número e tokens), download real de arquivos da Meta e o
+  `fastcgi_finish_request`/`litespeed_finish_request` da Hostinger.
+
+### O que ficou de fora na primeira fase
+
+Enviar fotos/arquivos pelo CRM, mensagens com botões, respostas automáticas/IA, transferência entre setores, funil de
+eventos/orçamentos, relatórios, mensagens automáticas de reserva (confirmação, lembrete na véspera, aniversário) e acesso
+da equipe. **Lembrete, confirmação pelo botão, parabéns, resposta fora do horário e campanhas entraram na revisão de
+01/12/2026 (abaixo).**
+
+## 💬 CRM: revisão de 01/12/2026 (reservas, aniversários, envios, automações e interatividade)
+
+Revisão completa do CRM aproveitando o que o sistema já tem: a área de reservas, o telefone de boa parte dos clientes e as
+datas de aniversário. Continua **só para o desenvolvedor**. Tudo foi testado num banco temporário e com uma Graph API
+simulada (detalhes em "Testes feitos", no fim desta seção).
+
+### Para quem atende: o que mudou na tela
+
+- **Navegação do CRM**: "Conversas | Envios | Configurações" no topo das três telas, com o número de conversas esperando
+  resposta. O item **CRM** do menu também mostra esse número (laranja). No celular, os itens fechados viram só ícone.
+- **Painel do dia** (quando nenhuma conversa está aberta): quantos estão esperando resposta (e há quanto tempo o mais
+  antigo), mensagens não lidas, reservas de hoje (pessoas e confirmadas), reservas de amanhã ainda a confirmar (com atalho
+  **Enviar lembretes**), aniversariantes de hoje e dos próximos 7 dias (atalho **Enviar parabéns**) e a situação das
+  automações e do cron. Cartão que pede ação fica destacado.
+- **Lista de conversas**:
+  - aba nova **Aguardando** (o cliente escreveu e ninguém da equipe respondeu; quem espera há mais tempo aparece primeiro),
+    com contador; a aba **Não lidas** também ganhou contador;
+  - selos novos: "Aguardando há 12 min", "Aniversário hoje / amanhã / em N dias" (até 7 dias) e "Reserva amanhã 20h"
+    (próxima reserva em até 7 dias, achada pelo telefone);
+  - a busca também acha pelo telefone do cliente ligado.
+- **Conversa**:
+  - **envio sem recarregar a página** (mensagem, nota, modelo e etiqueta). A mensagem aparece na hora como "enviando" e é
+    trocada pela definitiva; se a Meta recusar, o texto volta para a caixa e o motivo aparece num aviso;
+  - **rascunho por conversa** guardado no navegador: trocou de conversa e voltou, o texto continua lá (apaga ao enviar);
+  - **respostas rápidas** com `/` ou pelo botão do raio; setas escolhem, Enter ou Tab usam. Variáveis: `{nome}` (primeiro
+    nome), `{nome_completo}`, `{saudacao}` (bom dia/boa tarde/boa noite), `{churrascaria}`, `{atendente}` e, da próxima
+    reserva do cliente, `{proxima_reserva}`, `{data_reserva}`, `{hora_reserva}` e `{pessoas}`. Se faltar valor (ex.: o
+    cliente não tem reserva), um aviso pede para conferir o texto;
+  - **prazo de resposta em contagem regressiva** ("Resposta livre por mais 3 h 12 min"), em laranja nas últimas 2 horas;
+    quando acaba, a tela troca sozinha para o envio de modelo (se nada estiver digitado);
+  - **modelo já preenchido**: cada variável vem do mapa do modelo (ex.: `{{1}}` primeiro nome, `{{3}}` dia da reserva) e a
+    tela mostra antes de enviar se vai ser cobrado ("Grátis: modelo de utilidade dentro do prazo de 24 h" ou "Cobrado pela
+    Meta: cerca de R$ 0,34 por mensagem"). O modelo de lembrete sai ligado à próxima reserva, para o botão funcionar;
+  - **Retomar conversa**: depois das 24 h, o botão "Retomar com ..." abre o modelo de retomar já escolhido e preenchido;
+  - contador de caracteres perto do limite; mensagens automáticas com o selo "Automática" e fundo azulado; alertas do
+    sistema (ex.: pedido de cancelamento) em laranja.
+- **Ficha do contato** (direita), agora começando pelo cliente:
+  - **aniversário** (data, idade que vai fazer, "é hoje!" / "em 3 dias") com o botão **Enviar parabéns** (até 7 dias antes;
+    depois de enviado mostra "Parabéns enviado em ...");
+  - **resumo do cliente**: reservas, faltas ("não veio"), canceladas, última visita e valor das reservas que aconteceram;
+  - **próximas reservas** em cartões (amarelo = a confirmar, verde = confirmada) com **Confirmar**, **Lembrete** (manda o
+    modelo de lembrete com os botões), **Na mensagem** (põe os dados da reserva no texto) e **Cancelar** (com confirmação).
+    O cartão mostra se o lembrete já foi enviado, entregue ou lido;
+  - **Nova reserva sem sair da conversa**: o formulário vem preenchido com nome, telefone, casa e, lendo as últimas
+    mensagens do cliente (até 3 dias), **data, hora, número de pessoas e tipo** — entende "mesa para 6 sábado às 20h",
+    "amanhã 12:30, somos 4", "dia 15 às 8 da noite, eu e minha esposa", "20/12, 19h30, duas pessoas", "15 de janeiro" e
+    "aniversário/confraternização/casamento/reunião". É só sugestão: a pessoa confere antes de criar. A reserva usa as
+    mesmas regras do painel (mesas calculadas, histórico de alterações "(pelo CRM)", cliente salvo/atualizado pelo
+    telefone, sem duplicar cadastro quando o telefone está escrito de outro jeito), a conversa é ligada ao cliente e, com
+    "Avisar o cliente" marcado, ele recebe a confirmação (texto grátis dentro das 24 h; depois disso, o modelo de
+    confirmação). Reserva no mesmo dia para o mesmo telefone pede "Criar mesmo assim". Data no passado é recusada.
+    Sugestão que já virou reserva não aparece de novo;
+  - reservas anteriores (com "N vieram", "Não veio" ou "Sem registro de presença"), etiquetas que ligam e desligam com um
+    clique e nota interna sem recarregar.
+- **Conversas antigas ligam sozinhas ao cliente**: se o cliente foi cadastrado depois de escrever (ex.: numa reserva feita
+  pelo painel), a conversa do WhatsApp é ligada pelo telefone (no máximo a cada 2 minutos, com aviso na conversa).
+- **Avisos de mensagem nova**: o botão **Avisos** (no topo) liga som e notificação do navegador; a escolha fica guardada no
+  navegador. Com a aba à vista, aparece um aviso na tela com o nome e o começo da mensagem.
+- **Atualização automática** a cada 5 s com a aba à vista (15 s quando está escondida).
+- **Atalhos de teclado**: `Ctrl+K` busca, `Alt+↓`/`Alt+↑` próxima/anterior conversa, `Alt+A` abre quem espera há mais
+  tempo, `?` mostra os atalhos, `Esc` fecha listas e a ficha.
+- **Atalho a partir de outras telas** (só o desenvolvedor vê): ícone do WhatsApp ao lado do telefone em **Clientes**,
+  **Painel de Reservas** (inclusive no resultado da busca) e **Dashboard** (reservas do dia e aniversariantes). Abre a
+  conversa daquele telefone (com ou sem o nono dígito) ou a "Nova conversa" já preenchida. O endereço leva só o id
+  (`crm.php?abrir_cliente=ID` / `crm.php?abrir_reserva=ID`), nunca o telefone, porque o endereço vai para o log técnico.
+- **Nova conversa**: busca de cliente cadastrado para preencher telefone e nome; se o número já tem conversa (com ou sem o
+  nono dígito), usa a mesma.
+
+### Envios em lote (`crm-envios.php`, "Envios" no topo do CRM)
+
+Tudo por **modelo aprovado**, que é a regra da Meta para a empresa puxar conversa. Abas:
+
+- **Lembretes de reserva**: reservas ativas de um dia (padrão: amanhã), com setas de dia e filtro de casa. Vêm marcadas as
+  pendentes com telefone bom; desmarcadas as já confirmadas e os telefones que parecem fixos; bloqueadas as que já
+  receberam lembrete, sem telefone e de quem pediu para sair. Mostra a prévia da mensagem com os dados do primeiro que vai
+  receber, os botões do modelo, o custo estimado (lembrete de utilidade para quem escreveu nas últimas 24 h é grátis) e
+  envia com **barra de progresso**. "Usar como padrão" escolhe o modelo da tela para as automações.
+- **Aniversariantes**: hoje, hoje + 6 dias ou o mês inteiro. Só os de hoje vêm marcados (os outros aparecem com "Faltam N
+  dias" ou "O aniversário deste ano já passou"). Um parabéns por cliente por ano. Mostra idade e última reserva.
+- **Campanha**: público montado com os clientes e as reservas — todos com telefone, aniversariantes de um mês, sem reserva
+  há mais de N dias (com a opção de incluir quem nunca reservou), com reserva entre duas datas (sem contar quem não veio)
+  ou com reserva num dia. "Ver público e prévia" mostra quem recebe, a mensagem e o custo; enviar exige marcar "Confirmo o
+  envio para N pessoas, custo estimado de R$ X". Variável de texto fixo pode ser trocada na hora (ex.: o texto da promoção).
+- **Histórico**: cada envio (lote) com enviados, falhas e o que está na fila, quem fez e se foi automático; o detalhe mostra
+  cada pessoa com a situação no WhatsApp (enviada, entregue, lida) e o motivo das falhas. Botões **Continuar**,
+  **Reenviar falhas** e **Cancelar fila**.
+
+Regras dos envios:
+
+- **Nunca manda duas vezes a mesma coisa**: lembrete por reserva e data (se a reserva mudar de dia, pode sair outro) e
+  parabéns por cliente e ano, com chave única no banco. Duas abas ou o cron ao mesmo tempo não duplicam: cada envio é
+  "reservado" (`UPDATE ... WHERE status = 'pendente'`) antes de sair.
+- Quem pediu para sair nunca recebe, e o "SAIR" tira da fila o que ainda não saiu para aquele telefone.
+- Telefone repetido recebe uma vez só; celular cadastrado sem o nono dígito ganha o 9; telefone com "+" na frente é tratado
+  como de outro país (sem o "+", 10 ou 11 dígitos são do Brasil).
+- Se a Meta pedir para ir mais devagar (limite de envio do número), o lote para e o resto sai na próxima rodada. Número sem
+  WhatsApp vira falha com o motivo em português, sem deixar conversa vazia. Envio que ficou "enviando" por mais de 10
+  minutos (o PHP caiu no meio) vira falha "confira a conversa antes de reenviar", para não arriscar mandar duas vezes.
+- No máximo 1.000 por envio. Sem JavaScript, o envio cria o lote e manda as 10 primeiras; o resto sai pelo "Continuar" ou
+  pelo cron.
+
+### Botões do lembrete: o cliente confirma com um toque
+
+O modelo de lembrete pode ter botões de resposta rápida ("Confirmar presença" / "Preciso cancelar"). Ao enviar, o CRM põe
+em cada botão a identificação da reserva (`crm:reserva:<id>:<botão>`, o "payload" da Meta). Quando o cliente toca:
+
+- **Confirmar**: a reserva fica **"Confirmado" no painel e no dashboard**; no Histórico de alterações aparece quem fez como
+  "Cliente pelo WhatsApp (CRM)". A conversa recebe um aviso, o cliente recebe o agradecimento (texto configurável) e a
+  conversa sai de "Aguardando" e de "Não lidas", porque não há nada para responder.
+- **Cancelar**: por padrão, a equipe recebe um **ALERTA** na conversa e cancela com um clique na ficha; dá para ligar
+  "cancelar sozinho". O cliente recebe a resposta configurada.
+- Qualquer outro botão: aviso na conversa para alguém responder.
+- O sentido do botão sai do texto dele (confirm..., sim, vou / cancel..., não vou, desmarcar / remarcar, alterar).
+- **Segurança**: só mexe em reserva do **mesmo telefone** da conversa (um payload de outra reserva é recusado com aviso);
+  reserva cancelada ou que já passou não é confirmada.
+
+### Automações (CRM: configurações > Automações) — tudo começa desligado
+
+- **Modelo de cada finalidade**: lembrete, aniversário, confirmação de reserva e retomar conversa.
+- **Lembrete automático**: na hora escolhida (padrão 10:00), para as reservas de amanhã (ou de hoje, daqui a 2 ou 3 dias)
+  com confirmação **pendente**.
+- **Parabéns automático**: na hora escolhida (padrão 09:00), para os aniversariantes do dia.
+- **Botões do lembrete**: confirmar sozinho (ligado por padrão), cancelar sozinho (desligado) e os textos das respostas.
+- **Texto da reserva criada pelo CRM**.
+- **Fora do horário**: resposta automática para quem escrever com a casa fechada (WhatsApp, Messenger e Instagram), **uma vez
+  por período fechado** (só repete se a casa abriu depois do último aviso, como no Projeto-X). Horário por dia da semana,
+  inclusive passando da meia-noite (ex.: 18:00 às 01:00). A conversa continua em "Aguardando" para alguém responder
+  quando abrir. Mensagem automática nunca sai depois das 24 h (HUMAN_AGENT é só para pessoa).
+- Nas automações, ninguém escolhe linha a linha: quem tem qualquer aviso (reserva já confirmada, telefone que parece fixo,
+  aniversário que não é hoje) fica de fora.
+- **Cron**: `crm-cron.php` roda o lembrete, o parabéns e a fila de envios. Só roda pela linha de comando (aberto pelo
+  navegador responde 404). Na Hostinger: hPanel → Avançado → **Cron Jobs** → "Comando personalizado", a cada 15 minutos
+  (`*/15 * * * *`), com `php /home/USUARIO/domains/SEU-DOMINIO/public_html/crm-cron.php` (o caminho exato aparece em
+  Configurações, com botão Copiar). O botão **Rodar automações agora** faz a mesma coisa pela tela. As configurações mostram
+  a última execução e o resumo. Uma trava do MySQL (`GET_LOCK`) impede duas execuções ao mesmo tempo, e cada automação roda
+  uma vez por dia.
+
+### Modelos (templates)
+
+- A sincronização guarda os **botões** e mantém o **mapa de variáveis** — de onde vem cada `{{n}}`: primeiro nome, nome
+  completo, saudação, churrascaria, dia/data/dia da semana/hora/pessoas da reserva, quem envia ou um texto fixo. O mapa é
+  editado na tabela de modelos ("Salvar variáveis") e vale para a conversa, a nova conversa, os envios e as automações.
+- Aceitos: modelos com botões de resposta rápida, link fixo e telefone. Continuam "não suportados": cabeçalho de mídia,
+  variáveis nomeadas, link dinâmico e botão de código (COPY_CODE).
+- Antes de enviar, as variáveis perdem quebra de linha, tabulação e 4+ espaços seguidos (a Meta recusa, erro 132018).
+- **Modelos de exemplo** (modo de teste): "Criar modelos de exemplo" cria os 4 modelos abaixo como "aprovados de mentira" e
+  já escolhe cada um para a sua finalidade, para testar tudo antes de conectar. Somem ao sincronizar com a Meta; um modelo
+  real com o mesmo nome e idioma herda o mapa de variáveis. Com o WhatsApp conectado, modelo de exemplo não sai.
+
+**Modelos sugeridos para criar na Meta** (WhatsApp Manager → Modelos de mensagem; idioma Português (BR)):
+
+| Nome | Categoria | Texto | Botões |
+|---|---|---|---|
+| `lembrete_reserva` | Utilidade | Olá, {{1}}! Passando para lembrar da sua reserva na {{2}}: {{3}}, às {{4}}, para {{5}} pessoa(s). Podemos confirmar? | Resposta rápida: "Confirmar presença" e "Preciso cancelar" |
+| `confirmacao_reserva` | Utilidade | Oi, {{1}}! Sua reserva na {{2}} está registrada: {{3}}, às {{4}}, para {{5}} pessoa(s). Se precisar mudar algo, é só responder esta mensagem. | — |
+| `feliz_aniversario` | Marketing | Feliz aniversário, {{1}}! 🎉 Toda a equipe da {{2}} deseja um dia muito especial. Venha comemorar com a gente! | Resposta rápida: "Quero reservar" |
+| `retomar_atendimento` | Utilidade | Olá, {{1}}! Aqui é da {{2}}. Vimos sua mensagem e queremos continuar seu atendimento. Podemos ajudar? | Resposta rápida: "Sim, pode continuar" |
+
+Mapa: `{{1}}` primeiro nome, `{{2}}` churrascaria, `{{3}}` dia da reserva ("sábado, 06/12"), `{{4}}` hora ("20h") e `{{5}}`
+pessoas. A Meta pede exemplos das variáveis ao criar e decide a categoria pelo conteúdo: o "retomar_atendimento" pode ser
+aprovado como Marketing (mais caro), e qualquer oferta no texto do lembrete faz ele virar Marketing.
+
+### Configurações: outras novidades
+
+- Sumário com links para cada seção; seções puladas por link não ficam mais atrás do menu fixo.
+- **Respostas rápidas**: "Adicionar respostas sugeridas" (ola, reserva, confirmada, aguarde, aniversario, obrigado — as que
+  já existem com o mesmo atalho não mudam) e clique numa resposta para editar.
+- **Simulador**: dicas para testar a sugestão de reserva; "Apagar conversas de teste" também apaga as criadas pelos envios
+  simulados. No modo de teste, os botões dos modelos simulados no balão **simulam o toque do cliente** (ex.: "Confirmar
+  presença" confirma a reserva), pelo mesmo caminho do webhook.
+
+### Banco (versão 2, atualiza sozinho)
+
+`crmGarantirTabelas()` guarda a versão do banco em `crm_ajustes` (chave `versao_banco`): com o banco já atualizado custa uma
+consulta só por requisição. Ao subir os arquivos, a primeira tela do CRM (ou o webhook, ou o cron) cria/acrescenta:
+
+- tabelas novas: `crm_ajustes` (configurações das automações e do horário; **as credenciais da Meta continuam só no
+  `config.php`**), `crm_lotes` e `crm_envios` (envios em lote, com a chave única);
+- colunas novas: `crm_conversas.ultima_msg_equipe_em` (base de "Aguardando", preenchida a partir das mensagens antigas na
+  migração) e `aviso_ausencia_em`; `crm_mensagens.botoes`, `automatica` e `reserva_id` (com índice);
+  `crm_templates.botoes`, `mapa_variaveis` e `exemplo`.
+- Tudo também está no `schema.sql`. **Não precisa rodar SQL no phpMyAdmin.** Duas requisições migrando ao mesmo tempo não
+  quebram (coluna/índice que já existe é ignorado).
+
+### Arquivos da revisão
+
+- **Novos**: `crm-envios.php` + `crm-envios.js` (envios em lote), `crm.js` (comportamento da tela de conversas, que antes
+  ficava dentro do `crm.php`), `crm-cron.php` (automações pela linha de comando), `lib/CrmReservas.php` (reservas,
+  clientes, aniversário, sugestão de reserva, criar/confirmar/cancelar reserva, botões do lembrete), `lib/CrmAutomacao.php`
+  (ajustes, horário de atendimento, fora do horário, o que acontece depois de cada mensagem recebida e as automações) e
+  `lib/CrmEnvios.php` (destinatários, mapa de variáveis, lote e fila, modelos de exemplo).
+- **Alterados**: `crm.php` (reescrito), `crm-configuracoes.php`, `lib/Crm.php` (migração, envio com opções, botões,
+  ligação automática ao cliente), `lib/MetaApi.php` (botões com payload, código do erro e detecção de limite),
+  `lib/CrmTela.php` (selos, botões no balão, navegação), `webhook-meta.php` (carrega o histórico de alterações),
+  `lib/Historico.php` (`registrarHistorico()` aceita, no fim, quem fez quando não é o funcionário logado — as chamadas
+  antigas não mudam), `auth.php` (`linkCrmContato()`), `menu-funcionario.php` (número de "Aguardando" no item CRM),
+  `dashboard.php` (o SELECT dos aniversariantes passou a trazer o `id`, e o ícone do CRM), `clientes.php`,
+  `painel-reservas.php`, `schema.sql` e `style.css` (bloco "CRM: revisão de 01/12/2026" no fim).
+- **Ordem do upload**: o `lib/` inteiro junto com as telas do CRM. `dashboard.php`, `clientes.php` e `painel-reservas.php`
+  checam `function_exists('linkCrmContato')`, então não quebram se forem antes do `auth.php` novo — mas o ícone só aparece
+  depois dele.
+- **CSS**: `style.css?v=20261201-6` nas telas do CRM, Dashboard, Clientes e Painel de Reservas. O service worker guarda o
+  CSS pela versão: sem trocar o número, o celular continua com o CSS antigo.
+
+### Correções feitas na revisão
+
+- As reservas da ficha eram procuradas pelo telefone escrito igualzinho ("(31) 98444-9047" não achava "31984449047");
+  agora pela chave do telefone (DDD + 8 últimos dígitos).
+- Conversa antiga não era ligada ao cliente cadastrado depois.
+- Número de outro país com 11 dígitos (+1 415...) virava celular brasileiro; agora o "+" decide.
+- Variável de modelo com quebra de linha era recusada pela Meta; agora é limpa antes.
+- No celular, as tabelas largas alargavam a página (o texto para leitor de tela escapava da caixa com rolagem) e duas
+  tabelas das configurações (credenciais e custo) não tinham rolagem própria.
+- Com o envio de modelo aberto, o compositor ocupava a coluna inteira; agora rola por dentro e as mensagens continuam à
+  vista. Com faixas de aviso no topo, a área do CRM passava do fim da tela; agora encolhe.
+- O botão flutuante "+ Nova reserva" cobria a barra "Enviar" dos envios no celular.
+- Encontrado e corrigido durante os testes: no lembrete automático, reserva já confirmada e telefone fixo só vinham
+  desmarcados (e o automático mandaria para eles); agora ficam de fora.
+
+### Testes feitos (01/12/2026)
+
+Banco MariaDB temporário (porta 3399) começando com as tabelas do CRM **na versão 1**, dados de teste (clientes com
+aniversário hoje e nos próximos dias, reservas de hoje, amanhã e passadas, falta e cancelamento), o site rodando com
+`php -S` e uma **Graph API simulada** (responde envio de texto e modelo, lista de modelos com botões, número e Página, e
+simula "número sem WhatsApp" e "limite de envio"):
+
+- Migração v1 → v2 sozinha ao abrir o CRM (colunas, índice, tabelas, versão e "última resposta da equipe" preenchida); a
+  conversa antiga foi ligada ao cliente cadastrado depois.
+- 48 testes de linha de comando das funções puras: leitura de data/hora/pessoas/tipo em 11 frases, horário de atendimento
+  (inclusive passando da meia-noite e "abriu entre"), aniversário (hoje, em 3 dias, 29/02, já passou), telefones (máscara,
+  sem o 9, fixo, incompleto, outro país), sentido dos botões, variáveis e análise de modelos.
+- Modo de teste: modelos de exemplo, respostas sugeridas, etiqueta, mensagem simulada com pedido de reserva → sugestão →
+  reserva criada (mesas, histórico, cliente novo, conversa ligada, confirmação ao cliente); resposta rápida com variáveis;
+  envio sem recarregar (a página não recarregou e o rascunho foi apagado); lembrete pela ficha → toque simulado em
+  "Confirmar presença" → reserva "Confirmado", histórico "Cliente pelo WhatsApp (CRM)", agradecimento automático;
+  etiqueta e nota sem recarregar; mensagem nova chegando → lista, contadores, título e aviso na tela sem recarregar;
+  parabéns pela ficha; modelo com variáveis preenchidas e custo (grátis/cobrado).
+- Envios: lembretes de amanhã (3 marcados, confirmada e fixo desmarcados, custo R$ 0,07 com 1 grátis) com barra de
+  progresso e histórico; reenvio bloqueado ("Já enviado em"); aniversariantes da semana; campanha de inativos com
+  confirmação obrigatória.
+- Automações: fora do horário (uma resposta para duas mensagens seguidas); cron pela linha de comando (lembrete sem ninguém
+  para receber, parabéns para 1, segunda rodada "Nada a fazer agora"); "Rodar automações agora" pela tela.
+- Modo conectado (Graph API simulada): Testar conexão; sincronização (exemplos substituídos com o mapa mantido, botão de
+  código "não suportado"); lembretes com botões levando `crm:reserva:<id>:<botão>`, um enviado, um "sem WhatsApp" (falha
+  em português, sem conversa vazia) e um "limite" (lote pausado, o resto na fila); webhook assinado: verificação, token
+  errado e assinatura errada (403), "Confirmar presença" confirmando a reserva certa, payload de reserva de outro
+  telefone recusado, "Preciso cancelar" com alerta e resposta, status entregue/lida, Messenger com nome do perfil e resposta
+  de fora do horário como `RESPONSE`; "SAIR" tirando da fila só o envio daquele número e o cron mandando o resto.
+- Atendente (nível 1): 403 em todas as telas e ações do CRM (inclusive `crm-envios.php` e os atalhos), sem o item no menu e
+  sem os ícones em Dashboard, Clientes e Painel; `crm-cron.php` pelo navegador: 404.
+- Telas em 1440px e 390px: sem rolagem para o lado em nenhuma tela do CRM; atalhos de teclado; botão de avisos; nenhum erro
+  de JavaScript no console e nenhum erro de PHP no log; os logs técnicos não guardam telefone, texto de mensagem nem token.
+- **Não testado**: com a Meta de verdade (faltam conta, número, tokens e modelos aprovados), o Cron Job da Hostinger e o
+  som/notificação num navegador com notificações liberadas (o de teste bloqueia).
+
+### O que você precisa saber
+
+- Subir para a Hostinger os arquivos novos e alterados listados acima (o `lib/` inteiro). As tabelas se atualizam sozinhas.
+- Criar o **Cron Job** na Hostinger (a cada 15 minutos) com o comando que aparece em CRM: configurações > Automações.
+- Ao conectar a Meta, criar os 4 modelos sugeridos (com os botões do lembrete), esperar a aprovação, **Sincronizar modelos**
+  e conferir o modelo de cada finalidade e o mapa de variáveis.
+- Conferir o **horário de atendimento** de cada dia antes de ligar a resposta de fora do horário (o padrão é 11:00 às 23:00
+  todos os dias).
+- As automações começam desligadas: ligar o lembrete e o parabéns automáticos só depois de testar com um número próprio.

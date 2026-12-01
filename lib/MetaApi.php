@@ -1,0 +1,386 @@
+<?php
+// Cliente da Graph API da Meta usado pelo CRM (WhatsApp Cloud API, Messenger e Instagram).
+// Baseado no CRM do Projeto-X (modules/whatsapp/graph-client.ts e modules/meta-pages/graph-client.ts):
+// - o telefone, o destinatario e o texto vao sempre no corpo, nunca na URL nem no log;
+// - o erro bruto da Meta (que pode citar IDs da conta) nunca vai para a tela: vira uma frase curta;
+// - redirecionamento nao e seguido e ha tempo limite em toda chamada.
+// As credenciais vem do config.php (fora da public_html) por crmConfig(), em lib/Crm.php.
+
+/**
+ * Faz uma chamada a Graph API. $caminho e relativo a versao (ex.: "123/messages").
+ * Devolve ['status' => int (0 = sem resposta), 'corpo' => array|null].
+ */
+function metaRequisicao(string $metodo, string $caminho, string $token, ?array $json = null, int $timeout = 15): array
+{
+    $config = crmConfig();
+    $url = $config['graph_base'] . '/' . $config['graph_version'] . '/' . ltrim($caminho, '/');
+
+    return metaRequisicaoUrl($metodo, $url, $token, $json, $timeout);
+}
+
+function metaRequisicaoUrl(string $metodo, string $url, string $token, ?array $json = null, int $timeout = 15): array
+{
+    if (!function_exists('curl_init')) {
+        return ['status' => 0, 'corpo' => null];
+    }
+
+    $cabecalhos = ['Authorization: Bearer ' . $token, 'Accept: application/json'];
+    $ch = curl_init($url);
+    $opcoes = [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_FOLLOWLOCATION => false,
+        CURLOPT_CONNECTTIMEOUT => 5,
+        CURLOPT_TIMEOUT => $timeout,
+        CURLOPT_CUSTOMREQUEST => $metodo,
+        CURLOPT_PROTOCOLS => CURLPROTO_HTTPS | CURLPROTO_HTTP,
+    ];
+
+    if ($json !== null) {
+        $cabecalhos[] = 'Content-Type: application/json';
+        $opcoes[CURLOPT_POSTFIELDS] = json_encode($json, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    }
+
+    $opcoes[CURLOPT_HTTPHEADER] = $cabecalhos;
+    curl_setopt_array($ch, $opcoes);
+    $resposta = curl_exec($ch);
+    $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+    curl_close($ch);
+
+    if ($resposta === false) {
+        return ['status' => 0, 'corpo' => null];
+    }
+
+    $corpo = json_decode((string) $resposta, true);
+
+    return ['status' => $status, 'corpo' => is_array($corpo) ? $corpo : null];
+}
+
+/** Código de erro da Meta (error.code) de uma resposta, se houver. */
+function metaCodigoErro(?array $corpo): ?int
+{
+    $codigo = $corpo['error']['code'] ?? null;
+
+    return is_numeric($codigo) ? (int) $codigo : null;
+}
+
+/**
+ * Frase curta em português para uma falha de envio (mesma tabela do Projeto-X,
+ * shared/whatsapp/error-codes.ts). Nunca devolve a mensagem bruta da Meta.
+ */
+function metaErroAmigavel(int $status, ?int $codigo): string
+{
+    $limite = [4, 17, 32, 613, 80007, 130429, 131048, 131049, 131056];
+    $indisponivel = [131021, 131026, 131030];
+
+    if ($status === 0) {
+        return 'Não foi possível falar com a Meta agora. Tente de novo.';
+    }
+    if ($codigo === 131047) {
+        return 'Passou o prazo de 24 horas: só é possível enviar um modelo aprovado.';
+    }
+    if ($codigo !== null && in_array($codigo, $indisponivel, true)) {
+        return 'Este número não pode receber mensagens pelo WhatsApp.';
+    }
+    if ($status === 429 || ($codigo !== null && in_array($codigo, $limite, true))) {
+        return 'A Meta limitou o envio por excesso de mensagens. Aguarde um pouco.';
+    }
+    if ($codigo !== null && $codigo >= 132000 && $codigo <= 132999) {
+        return 'O modelo foi recusado pela Meta (confira o nome, o idioma e as variáveis).';
+    }
+    if ($codigo === 10 && $status !== 401) {
+        return 'O app da Meta não tem permissão para esta ação (ou a janela da conversa fechou).';
+    }
+    if ($status === 401 || $codigo === 190) {
+        return 'O token de acesso da Meta venceu ou foi recusado. Troque no config.php.';
+    }
+    if ($status === 403 || $codigo === 368 || ($codigo !== null && $codigo >= 200 && $codigo <= 299)) {
+        return 'O app da Meta não tem permissão para esta ação.';
+    }
+    if ($codigo === 551 || $codigo === 2018278 || $codigo === 2534022) {
+        return 'Fora do prazo para responder esta pessoa pela Página.';
+    }
+
+    return 'A Meta recusou o envio. Veja os detalhes nos Logs.';
+}
+
+/**
+ * Códigos da Meta que significam "devagar" para o número inteiro: o envio em lote para e continua depois.
+ * (131049 e 131056 são limites por destinatário: o lote segue para os outros.)
+ */
+const META_CODIGOS_LIMITE = [4, 17, 32, 613, 80007, 130429, 131048];
+
+/**
+ * Resultado padronizado de um envio:
+ * ['ok' => bool, 'id' => ?string, 'erro' => ?string, 'simulado' => bool, 'codigo' => ?int, 'http' => int].
+ */
+function metaResultadoEnvio(array $resposta, string $campoId): array
+{
+    $corpo = $resposta['corpo'];
+    $id = $campoId === 'whatsapp' ? ($corpo['messages'][0]['id'] ?? null) : ($corpo['message_id'] ?? null);
+
+    if ($resposta['status'] >= 200 && $resposta['status'] < 300 && is_string($id) && $id !== '') {
+        return ['ok' => true, 'id' => $id, 'erro' => null, 'simulado' => false, 'codigo' => null, 'http' => $resposta['status']];
+    }
+
+    $codigo = metaCodigoErro($corpo);
+    Logger::warn('Meta recusou o envio do CRM', [
+        'action' => 'crm_envio_falhou',
+        'http_status' => $resposta['status'],
+        'meta_code' => $codigo,
+        'meta_subcode' => $corpo['error']['error_subcode'] ?? null,
+    ]);
+
+    return [
+        'ok' => false,
+        'id' => null,
+        'erro' => metaErroAmigavel($resposta['status'], $codigo),
+        'simulado' => false,
+        'codigo' => $codigo,
+        'http' => $resposta['status'],
+    ];
+}
+
+function metaSimularEnvio(): array
+{
+    return ['ok' => true, 'id' => 'simulado.' . bin2hex(random_bytes(12)), 'erro' => null, 'simulado' => true, 'codigo' => null, 'http' => 200];
+}
+
+/** O envio falhou porque a Meta pediu para ir mais devagar (limite de envio)? */
+function metaErroDeLimite(array $resultado): bool
+{
+    return !$resultado['ok'] && (($resultado['http'] ?? 0) === 429 || in_array($resultado['codigo'] ?? null, META_CODIGOS_LIMITE, true));
+}
+
+// ── WhatsApp Cloud API ──────────────────────────────────────────────────────────
+
+function metaWaEnviar(array $payload): array
+{
+    $config = crmConfig();
+    if (!crmWhatsappConfigurado()) {
+        return metaSimularEnvio();
+    }
+
+    $payload = array_merge(['messaging_product' => 'whatsapp', 'recipient_type' => 'individual'], $payload);
+    $resposta = metaRequisicao('POST', $config['wa_phone_number_id'] . '/messages', $config['wa_token'], $payload);
+
+    return metaResultadoEnvio($resposta, 'whatsapp');
+}
+
+function metaWaEnviarTexto(string $paraDigitos, string $texto): array
+{
+    return metaWaEnviar([
+        'to' => $paraDigitos,
+        'type' => 'text',
+        'text' => ['preview_url' => false, 'body' => $texto],
+    ]);
+}
+
+/**
+ * Modelo aprovado. $payloads = [índice do botão => texto]: o que volta no webhook quando a pessoa toca
+ * num botão de resposta rápida (o CRM usa "crm:reserva:<id>:<índice>" para saber de qual reserva é).
+ */
+function metaWaEnviarTemplate(string $paraDigitos, string $nome, string $idioma, array $variaveis, array $payloads = []): array
+{
+    $template = ['name' => $nome, 'language' => ['code' => $idioma]];
+    $componentes = [];
+    if ($variaveis !== []) {
+        $componentes[] = [
+            'type' => 'body',
+            'parameters' => array_map(fn ($texto) => ['type' => 'text', 'text' => (string) $texto], array_values($variaveis)),
+        ];
+    }
+    foreach ($payloads as $indice => $payload) {
+        $componentes[] = [
+            'type' => 'button',
+            'sub_type' => 'quick_reply',
+            'index' => (string) (int) $indice,
+            'parameters' => [['type' => 'payload', 'payload' => (string) $payload]],
+        ];
+    }
+    if ($componentes !== []) {
+        $template['components'] = $componentes;
+    }
+
+    return metaWaEnviar(['to' => $paraDigitos, 'type' => 'template', 'template' => $template]);
+}
+
+/** Dados do número conectado (nome verificado, número e qualidade) ou ['erro' => ...]. */
+function metaWaNumeroInfo(): array
+{
+    $config = crmConfig();
+    $resposta = metaRequisicao('GET', $config['wa_phone_number_id'] . '?fields=display_phone_number,verified_name,quality_rating', $config['wa_token'], null, 10);
+
+    if ($resposta['status'] !== 200 || !is_array($resposta['corpo'])) {
+        return ['erro' => metaErroAmigavel($resposta['status'], metaCodigoErro($resposta['corpo']))];
+    }
+
+    return $resposta['corpo'];
+}
+
+/** Todos os modelos da conta (WABA), seguindo a paginação só dentro da mesma origem. */
+function metaWaListarTemplates(): array
+{
+    $config = crmConfig();
+    $url = $config['graph_base'] . '/' . $config['graph_version'] . '/' . rawurlencode($config['wa_waba_id'])
+        . '/message_templates?fields=name,language,category,status,components&limit=100';
+    $origem = parse_url($config['graph_base'], PHP_URL_HOST);
+    $modelos = [];
+
+    for ($pagina = 0; $url !== null && $pagina < 20; $pagina++) {
+        $resposta = metaRequisicaoUrl('GET', $url, $config['wa_token'], null, 20);
+        if ($resposta['status'] !== 200 || !is_array($resposta['corpo'])) {
+            return ['erro' => metaErroAmigavel($resposta['status'], metaCodigoErro($resposta['corpo']))];
+        }
+
+        foreach ($resposta['corpo']['data'] ?? [] as $item) {
+            if (is_array($item)) {
+                $modelos[] = $item;
+            }
+        }
+
+        $proxima = $resposta['corpo']['paging']['next'] ?? null;
+        $url = is_string($proxima) && parse_url($proxima, PHP_URL_HOST) === $origem ? $proxima : null;
+    }
+
+    return ['modelos' => $modelos];
+}
+
+/** URL temporária de um arquivo recebido pelo WhatsApp (o webhook só traz o id). */
+function metaWaUrlMidia(string $midiaId): ?string
+{
+    $config = crmConfig();
+    $resposta = metaRequisicao('GET', rawurlencode($midiaId), $config['wa_token'], null, 10);
+    $url = $resposta['corpo']['url'] ?? null;
+
+    return $resposta['status'] === 200 && is_string($url) ? $url : null;
+}
+
+// ── Página do Facebook (Messenger) e Instagram ──────────────────────────────────
+
+/**
+ * Texto pela Send API da Página. $humanAgent: resposta de uma pessoa entre 24 h e 7 dias depois da
+ * última mensagem do cliente, com a etiqueta HUMAN_AGENT (nunca usar em mensagem automática).
+ */
+function metaPaginaEnviarTexto(string $destinatario, string $texto, bool $humanAgent): array
+{
+    $config = crmConfig();
+    if (!crmPaginaConfigurada()) {
+        return metaSimularEnvio();
+    }
+
+    $payload = [
+        'recipient' => ['id' => $destinatario],
+        'messaging_type' => $humanAgent ? 'MESSAGE_TAG' : 'RESPONSE',
+        'message' => ['text' => $texto],
+    ];
+    if ($humanAgent) {
+        $payload['tag'] = 'HUMAN_AGENT';
+    }
+
+    $resposta = metaRequisicao('POST', $config['page_id'] . '/messages', $config['page_token'], $payload);
+
+    return metaResultadoEnvio($resposta, 'pagina');
+}
+
+/** Nome da Página e o Instagram profissional ligado a ela, ou ['erro' => ...]. */
+function metaPaginaInfo(): array
+{
+    $config = crmConfig();
+    $resposta = metaRequisicao('GET', $config['page_id'] . '?fields=name,instagram_business_account{id,username}', $config['page_token'], null, 10);
+
+    if ($resposta['status'] !== 200 || !is_array($resposta['corpo'])) {
+        return ['erro' => metaErroAmigavel($resposta['status'], metaCodigoErro($resposta['corpo']))];
+    }
+
+    return $resposta['corpo'];
+}
+
+/** Pede à Meta para mandar ao webhook as mensagens e os ecos da Página. */
+function metaPaginaAssinarApp(): array
+{
+    $config = crmConfig();
+    $resposta = metaRequisicao('POST', $config['page_id'] . '/subscribed_apps', $config['page_token'], [
+        'subscribed_fields' => ['messages', 'message_echoes'],
+    ], 10);
+
+    if ($resposta['status'] === 200 && ($resposta['corpo']['success'] ?? false) === true) {
+        return ['ok' => true];
+    }
+
+    return ['ok' => false, 'erro' => metaErroAmigavel($resposta['status'], metaCodigoErro($resposta['corpo']))];
+}
+
+/** Nome (e @usuario no Instagram) de quem escreveu para a Página; nulls se a Meta não disser. */
+function metaPerfilSocial(string $idEscopo, string $canal): array
+{
+    $config = crmConfig();
+    if (!crmPaginaConfigurada()) {
+        return ['nome' => null, 'usuario' => null];
+    }
+
+    $campos = $canal === 'instagram' ? 'name,username' : 'first_name,last_name';
+    $resposta = metaRequisicao('GET', rawurlencode($idEscopo) . '?fields=' . $campos, $config['page_token'], null, 4);
+    $corpo = $resposta['status'] === 200 ? ($resposta['corpo'] ?? []) : [];
+
+    $nome = trim((string) ($corpo['name'] ?? trim(($corpo['first_name'] ?? '') . ' ' . ($corpo['last_name'] ?? ''))));
+    $usuario = trim((string) ($corpo['username'] ?? ''));
+
+    return ['nome' => $nome !== '' ? $nome : null, 'usuario' => $usuario !== '' ? $usuario : null];
+}
+
+/**
+ * Hosts de onde o CRM aceita baixar arquivos da Meta (sempre em HTTPS).
+ * Evita que um endereço vindo do webhook leve o servidor a buscar algo na rede interna.
+ */
+function metaHostMidiaPermitido(string $url): bool
+{
+    $partes = parse_url($url);
+    $host = strtolower((string) ($partes['host'] ?? ''));
+
+    if (($partes['scheme'] ?? '') !== 'https' || $host === '') {
+        return false;
+    }
+
+    foreach (['.fbcdn.net', '.fbsbx.com', '.cdninstagram.com', '.whatsapp.net', '.facebook.com'] as $sufixo) {
+        if (str_ends_with($host, $sufixo)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/** Baixa um arquivo da Meta (até $limiteBytes). Devolve o conteúdo ou null. */
+function metaBaixarArquivo(string $url, ?string $token, int $limiteBytes): ?string
+{
+    if (!metaHostMidiaPermitido($url) || !function_exists('curl_init')) {
+        return null;
+    }
+
+    $conteudo = '';
+    $estourou = false;
+    $ch = curl_init($url);
+    $cabecalhos = $token !== null ? ['Authorization: Bearer ' . $token] : [];
+    curl_setopt_array($ch, [
+        CURLOPT_FOLLOWLOCATION => false,
+        CURLOPT_CONNECTTIMEOUT => 5,
+        CURLOPT_TIMEOUT => 30,
+        CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
+        CURLOPT_HTTPHEADER => array_merge($cabecalhos, ['User-Agent: CRM-Churrascaria/1.0']),
+        CURLOPT_WRITEFUNCTION => function ($ch, $pedaco) use (&$conteudo, &$estourou, $limiteBytes) {
+            if (strlen($conteudo) + strlen($pedaco) > $limiteBytes) {
+                $estourou = true;
+
+                return 0;
+            }
+            $conteudo .= $pedaco;
+
+            return strlen($pedaco);
+        },
+    ]);
+    curl_exec($ch);
+    $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+    curl_close($ch);
+
+    return $status === 200 && !$estourou && $conteudo !== '' ? $conteudo : null;
+}
