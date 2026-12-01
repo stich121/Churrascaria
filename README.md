@@ -679,3 +679,16 @@ simula "número sem WhatsApp" e "limite de envio"):
 - **Regra para o futuro:** não comparar texto gerado por função do MySQL (`DATE_FORMAT`, `CONCAT` etc.) com parâmetro;
   use número (`MONTH`, `DAY`, `YEAR`) ou compare direto com a coluna.
 - **Para pôr no ar:** subir `crm.php` e `lib/CrmEnvios.php` para a `public_html`.
+
+## 🛠️ Ajuste 01/12/2026: CRM em largura total e abas sem corte
+
+- **Sintoma:** em telas largas o CRM ficava centralizado com faixas vazias dos lados (limite de 1600px), e as abas da lista
+  (Todas, Aguardando, Não lidas, Abertas, Minhas, Encerradas) eram cortadas: "Minhas" e "Encerradas" sumiam para o lado,
+  com a barra de rolagem escondida, sem ter como chegar nelas.
+- **Correção (`style.css`):**
+  - `.crm-container` agora ocupa 100% da largura da tela (tirado o `max-width: 1600px`);
+  - `.crm-abas` passou a quebrar linha (`flex-wrap: wrap`) em vez de rolar para o lado escondido.
+- **Cache:** a versão do CSS subiu para `style.css?v=20261201-7` em `crm.php`, `crm-envios.php`, `crm-configuracoes.php`,
+  `clientes.php`, `dashboard.php` e `painel-reservas.php`, para o navegador baixar o CSS novo.
+- **Teste:** conferido no navegador numa tela de 2000px: colunas encostam nas bordas e todas as abas aparecem.
+- **Para pôr no ar:** subir para a `public_html` o `style.css` e esses 6 arquivos `.php`.

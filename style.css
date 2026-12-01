@@ -4108,9 +4108,10 @@ h1, h2, h3, h4 {
     min-height: 0;
 }
 
+/* O CRM ocupa a largura toda da tela (sem limite de 1600px) */
 .crm-container {
-    max-width: 1600px;
-    margin: 0 auto;
+    width: 100%;
+    margin: 0;
 }
 
 .crm-faixa {
@@ -4236,8 +4237,8 @@ h1, h2, h3, h4 {
     gap: 2px;
     padding: 0 10px;
     border-bottom: 1px solid #eee;
-    overflow-x: auto;
-    scrollbar-width: none;
+    /* As abas quebram linha em vez de sumirem para o lado (a rolagem escondida não aparecia) */
+    flex-wrap: wrap;
 }
 
 .crm-aba {
