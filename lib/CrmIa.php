@@ -5,7 +5,7 @@
 // - Nunca envia mensagem sozinha: devolve 2 a 3 sugestões clicáveis para o atendente revisar e enviar.
 // - Registra o uso (tokens de entrada e saída) em crm_ia_usos e respeita o limite diário (ia_limite_dia).
 
-const CRM_IA_MODELO_PADRAO = 'claude-haiku-4-5-20251001';
+const CRM_IA_MODELO_PADRAO = 'claude-haiku-5-5';
 
 function crmIaConfigurada(): bool
 {

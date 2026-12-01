@@ -32,7 +32,7 @@ $CRM_PRECO_AUTENTICACAO_USD = 0.0068;
 // ── Respostas sugeridas por IA (opcional, paga por uso na Anthropic) ───────────
 // Deixe vazio se não quiser usar sugestões por IA no CRM.
 $ANTHROPIC_API_KEY = '';   // console.anthropic.com > API Keys
-$CRM_IA_MODELO = '';       // vazio usa o padrão (claude-haiku-4-5-20251001)
+$CRM_IA_MODELO = '';       // vazio usa o padrão (claude-haiku-5-5)
 
 try {
     $pdo = new PDO(

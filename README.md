@@ -1244,7 +1244,7 @@ Banco MariaDB temporário e `php -S` local, entrando como desenvolvedor:
 - **Nome que é telefone:** lista clientes cadastrados com número no lugar do nome (ex.: `"31 994504084"`) e sugere automaticamente o nome real achado nas conversas do CRM ou nas reservas com o mesmo telefone.
 
 ### 7. Respostas sugeridas por IA (`lib/CrmIa.php`, `crm-configuracoes.php#ia`, `crm.php`, `crm.js`)
-- Recurso **opcional e pago por uso** (desligado por padrão). A chave `ANTHROPIC_API_KEY` (e opcionalmente `CRM_IA_MODELO`, padrão `claude-haiku-4-5-20251001`) fica apenas no `config.php` fora da `public_html`, nunca no banco nem no GitHub.
+- Recurso **opcional e pago por uso** (desligado por padrão). A chave `ANTHROPIC_API_KEY` (e opcionalmente `CRM_IA_MODELO`, padrão `claude-haiku-5-5`) fica apenas no `config.php` fora da `public_html`, nunca no banco nem no GitHub.
 - Em **Ajustes do CRM > IA**, é possível ligar/desligar, definir o limite diário de pedidos (`ia_limite_dia`), cadastrar o cardápio/preços/horários/endereços das casas (`ia_informacoes`) e acompanhar o uso de tokens no dia e no mês (`crm_ia_usos`).
 - Quando ligada, o botão **Sugerir com IA** aparece na conversa e gera 3 sugestões curtas baseadas nas últimas 12 mensagens, nos dados de reserva/orçamento do cliente e no cardápio cadastrado. A IA **nunca envia mensagem sozinha**: clicar numa sugestão preenche o campo de texto para o atendente revisar e enviar.
 
@@ -1269,3 +1269,18 @@ Banco MariaDB temporário e `php -S` local, entrando como desenvolvedor:
 - **Novos:** `crm-funil.php`, `clientes-duplicados.php`, `lib/CrmFunil.php`, `lib/CrmPesquisa.php`, `lib/CrmMenu.php`, `lib/CrmAgendadas.php`, `lib/CrmClientes.php` e `lib/CrmIa.php`.
 - **Alterados:** `crm.php`, `crm.js`, `crm-envios.php`, `crm-relatorios.php`, `crm-configuracoes.php`, `clientes.php`, `style.css`, `schema.sql`, `config.example.php`, `lib/Crm.php`, `lib/CrmAutomacao.php`, `lib/CrmEnvios.php`, `lib/CrmRelatorios.php`, `lib/CrmReservas.php`, `lib/CrmTela.php` e `lib/MetaApi.php`.
 - **Versão nova do CSS** (`style.css?v=20261201-17`) em todas as páginas que o usam (`area-reservas.php`, `clientes.php`, `dashboard.php`, `funcionarios.php`, `historico.php`, `logs.php`, `mesas.php`, `painel-reservas.php`, `tipos-reserva.php`, `trocar-senha.php` e telas do CRM). `crm.js` atualizado para `v=20261201-7`.
+
+### Revisão das 7 funções (01/12/2026)
+Conferência do commit `6b3f972` refeita do zero, num MariaDB temporário com conversas, clientes e reservas de teste, além de servidor PHP local logado como desenvolvedor.
+- **Corrigido, pesquisa de satisfação:** respostas digitadas como "Não gostei" ou "Não foi bom" eram lidas como nota alta, porque contêm "gostei" e "bom". Agora as negativas são conferidas primeiro e viram alerta para o gerente (`crmClassificarPesquisa` em `lib/CrmPesquisa.php`). Os botões do modelo ("Ótimo", "Bom", "Precisa melhorar") já funcionavam.
+- **Atualizado, IA:** o modelo padrão passou a ser `claude-haiku-5-5` (`lib/CrmIa.php`, `config.example.php`). Para usar outro, preencha `$CRM_IA_MODELO` no `config.php`.
+- **Conferido e funcionando:**
+  - funil: criar, valor "3.500,00", retorno de hoje, fechar (cria a venda), reabrir (remove a venda), perder e excluir;
+  - pesquisa: público do dia anterior, nota baixa com alerta, comentário capturado e alerta tratado;
+  - quem sumiu (90 dias), menu padrão e toque em "Falar com atendente";
+  - mensagem agendada: o cron envia e um horário no passado é recusado;
+  - duplicados: um grupo de 3 cadastros com e sem 9º dígito e DDI foi juntado, e o nome que é telefone foi detectado;
+  - cron completo (`crmRodarAutomacoes`).
+- **Atualização do banco:** um banco criado com o `schema.sql` da versão anterior (v6), com colação `utf8mb4_unicode_ci`, foi para a v7 sozinho no primeiro acesso. `crm_vendas.conversa_id` passou a aceitar vazio e o funil fechou uma venda sem conversa.
+- **Telas:** `crm.php`, conversa aberta, Funil, Envios (pesquisa e quem sumiu), Ajustes do CRM (menu e IA), Relatórios, Clientes, Limpar duplicados e Dashboard abriram com HTTP 200, sem erro de PHP no log. No navegador, o console ficou sem erro de JavaScript no CRM e no Funil.
+- Para subir nesta revisão: `lib/CrmPesquisa.php` e `lib/CrmIa.php`.

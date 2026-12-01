@@ -96,14 +96,15 @@ function crmClassificarPesquisa(string $textoBotao, int $indice): array
 
         return ['nota' => $n, 'alta' => $n >= 4];
     }
+    // Negativas primeiro: "não gostei" e "não foi bom" contêm "gostei" e "bom".
+    if (preg_match('/ (melhorar|ruim|pessim\w*|horrivel|nao (gostei|foi bom|foi boa|curti)|nada bom|reclam\w*|regular|mais ou menos|frac\w*|insatisfeit\w*) /', $t)) {
+        return ['nota' => 2, 'alta' => false];
+    }
     if (preg_match('/ (otim\w*|excelent\w*|adorei|maravilhos\w*|perfeit\w*|amei|sensacional|nota 10|muito bom) /', $t)) {
         return ['nota' => 5, 'alta' => true];
     }
     if (preg_match('/ (bom|boa|gostei|legal|satisfeit\w*|muito boa) /', $t)) {
         return ['nota' => 4, 'alta' => true];
-    }
-    if (preg_match('/ (melhorar|ruim|pessim\w*|horrivel|nao gostei|reclam\w*|regular|mais ou menos|frac\w*|insatisfeit\w*) /', $t)) {
-        return ['nota' => 2, 'alta' => false];
     }
 
     // Fallback pela posição do botão (0 = melhor, 1 = bom, 2+ = precisa melhorar).
