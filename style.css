@@ -790,6 +790,181 @@ h1, h2, h3, h4 {
     border-radius: 999px;
 }
 
+/* ===== Vídeo: tour pela casa (vídeo vertical 9:16) ===== */
+.tour-video {
+    padding: 100px 20px;
+    background: linear-gradient(135deg, var(--dark-bg) 0%, var(--secondary-color) 100%);
+    color: white;
+    overflow: hidden;
+    /* ao clicar em "Vídeo" no menu, o vídeo não fica escondido sob a barra fixa */
+    scroll-margin-top: 50px;
+}
+
+.tour-layout {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 4rem;
+    grid-template-areas:
+        "texto video"
+        "cta   video";
+    column-gap: 4rem;
+    row-gap: 0;
+    align-items: center;
+    justify-items: center;
+}
+
+.tour-text {
+    grid-area: texto;
+    max-width: 520px;
+    align-self: end;
+}
+
+.tour-cta {
+    grid-area: cta;
+    width: 100%;
+    max-width: 520px;
+    align-self: start;
+}
+
+.tour-frame {
+    grid-area: video;
+}
+
+.tour-text h2 {
+    font-size: 2.5rem;
+    color: white;
+    margin-bottom: 1.2rem;
+}
+
+.tour-text p {
+    font-size: 1.1rem;
+    line-height: 1.8;
+    color: rgba(255, 255, 255, 0.88);
+    margin-bottom: 2rem;
+}
+
+.tour-frame {
+    position: relative;
+    margin: 0;
+    /* altura limitada pela tela, largura sempre na proporção 9:16 */
+    height: min(78vh, 720px);
+    aspect-ratio: 9 / 16;
+    border-radius: 28px;
+    overflow: hidden;
+    background: #000;
+    box-shadow: 0 25px 60px rgba(0, 0, 0, 0.45), 0 0 0 6px rgba(255, 255, 255, 0.08);
+}
+
+.tour-player {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+    cursor: pointer;
+}
+
+.tour-btn {
+    position: absolute;
+    top: 16px;
+    width: 46px;
+    height: 46px;
+    border-radius: 50%;
+    border: none;
+    background: rgba(15, 8, 7, 0.6);
+    color: white;
+    font-size: 1.05rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    transition: var(--transition);
+    z-index: 2;
+}
+
+.tour-btn:hover,
+.tour-btn:focus-visible {
+    background: var(--primary-color);
+}
+
+.tour-play {
+    left: 16px;
+}
+
+.tour-som {
+    right: 16px;
+}
+
+.tour-start {
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    width: 84px;
+    height: 84px;
+    border-radius: 50%;
+    border: 3px solid rgba(255, 255, 255, 0.9);
+    background: rgba(196, 30, 58, 0.85);
+    color: white;
+    font-size: 1.8rem;
+    padding-left: 6px;
+    cursor: pointer;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+    z-index: 3;
+    transition: var(--transition);
+}
+
+.tour-start:hover {
+    transform: scale(1.06);
+}
+
+.tour-start[hidden] {
+    display: none;
+}
+
+/* Enquanto o vídeo não começa, os botões pequenos ficam escondidos */
+.tour-frame.is-parado-inicio .tour-btn {
+    display: none;
+}
+
+@media (max-width: 768px) {
+    /* (o padding da seção no celular vem da regra geral "section" com !important) */
+    .tour-layout {
+        grid-template-columns: 1fr;
+        grid-template-areas:
+            "texto"
+            "video"
+            "cta";
+        gap: 1.5rem;
+        padding: 0;
+    }
+
+    .tour-cta {
+        text-align: center;
+    }
+
+    .tour-text {
+        text-align: center;
+    }
+
+    .tour-text h2 {
+        font-size: 1.8rem;
+    }
+
+    .tour-text p {
+        font-size: 1rem;
+        margin-bottom: 0;
+    }
+
+    /* No celular: largura quase toda da tela, sem passar da altura visível */
+    .tour-frame {
+        height: auto;
+        width: min(100%, 420px, calc(82vh * 9 / 16));
+        width: min(100%, 420px, calc(82svh * 9 / 16));
+        border-radius: 22px;
+    }
+}
+
 /* ===== Eventos ===== */
 .eventos {
     padding: 100px 20px;

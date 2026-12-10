@@ -1467,3 +1467,55 @@ Foram feitos com um banco MariaDB temporário, uma Graph API simulada que regist
 - **Novo:** `lib/CrmContas.php`.
 - **Alterados:** `crm.php`, `crm-configuracoes.php`, `crm-midia.php`, `lib/Crm.php`, `lib/CrmTela.php`, `lib/CrmMenu.php`, `lib/CrmMidia.php`, `style.css`, `config.example.php` e `schema.sql`.
 - **Só pela versão nova do CSS** (`20261201-18`): `area-reservas.php`, `clientes.php`, `clientes-duplicados.php`, `crm-envios.php`, `crm-funil.php`, `crm-relatorios.php`, `dashboard.php`, `funcionarios.php`, `historico.php`, `logs.php`, `mesas.php`, `painel-reservas.php`, `tipos-reserva.php` e `trocar-senha.php`.
+
+## 🎬 Site 10/12/2026: vídeo "Conheça a casa" (vertical, feito para o celular)
+
+Entrou no site (`index.html`) uma seção nova, **"Conheça a casa"** (`#video`). Ela fica entre a Galeria e Eventos e tem o vídeo de apresentação da churrascaria: drone pela avenida, fachada, entrada e salão. O menu do topo ganhou o link **"Vídeo"**.
+
+### Os arquivos do vídeo (`assets/video/`)
+O original (`Edit1_Churrascaria.mp4`) tem 136,7 MB: HEVC 1080×1920, 66 s, uns 17 Mbps. Não serve para site, e o GitHub recusa arquivos acima de 100 MB, o que travaria a implantação automática. Por isso **o original não entra no repositório**. Ele foi comprimido em duas versões de 720×1280, a 30 qps e com áudio:
+
+| Arquivo | Formato | Tamanho | Quem usa |
+|---|---|---|---|
+| `churrascaria-pampulha.webm` | VP9 + Opus 80k | 9,1 MB | Chrome, Edge, Firefox e Android (vem primeiro no `<video>`) |
+| `churrascaria-pampulha.mp4` | H.264 High + AAC 96k, `+faststart` | 11,7 MB | iPhone/Safari e qualquer aparelho sem WebM |
+| `churrascaria-pampulha-capa.jpg` | JPG 720×1280 | 45 KB | Capa (`poster`), mostrada antes do vídeo carregar (o tapete "Pampulha Churrascaria" na entrada, aos 10 s) |
+
+Comandos usados (ffmpeg 9), para refazer com um vídeo novo:
+```bash
+# MP4 (universal). A bitrate fica limitada porque o vídeo de drone tem muito movimento: sem o limite, deu 21 MB
+ffmpeg -i ORIGINAL.mp4 -vf "scale=720:-2,fps=30" -c:v libx264 -profile:v high -level 4.0 -pix_fmt yuv420p -crf 27 -maxrate 1400k -bufsize 2800k -preset slow -c:a aac -b:a 96k -ac 2 -movflags +faststart assets/video/churrascaria-pampulha.mp4
+# WebM (menor)
+ffmpeg -i ORIGINAL.mp4 -vf "scale=720:-2,fps=30" -c:v libvpx-vp9 -pix_fmt yuv420p -crf 36 -b:v 1000k -maxrate 1300k -bufsize 2600k -row-mt 1 -tile-columns 2 -deadline good -cpu-used 2 -c:a libopus -b:a 80k assets/video/churrascaria-pampulha.webm
+# Capa
+ffmpeg -ss 10 -i ORIGINAL.mp4 -frames:v 1 -vf "scale=720:-2" -q:v 5 assets/video/churrascaria-pampulha-capa.jpg
+```
+
+### Como aparece
+- **Celular:** título e texto em cima, o vídeo logo abaixo e o botão "Fazer uma reserva" embaixo dele. O vídeo ocupa quase toda a largura da tela, até 420 px, e nunca passa de 82% da altura visível (`svh`, com `vh` de reserva), então aparece inteiro sem precisar rolar.
+- **Computador:** texto e botão à esquerda, vídeo à direita num quadro vertical de cantos arredondados, com altura `min(78vh, 720px)`.
+- Fundo escuro em degradê (o mesmo do cartão de Eventos), para o vídeo se destacar.
+- Os botões de **pausar** e de **som** ficam no **topo** do vídeo. Embaixo, o botão flutuante do WhatsApp cobria o do som no celular.
+- `scroll-margin-top: 50px`: ao clicar em "Vídeo" no menu, o vídeo não fica escondido sob a barra fixa.
+
+### Como se comporta (`script.js`, `initTourVideo`)
+- **Não pesa no carregamento da página:** o `<video>` tem `preload="none"` e os `<source>` usam `data-src`. O download só começa quando a seção chega a 300 px da tela.
+- **Toca sozinho, sem som e em loop** (`muted playsinline`, exigência do iPhone) quando pelo menos metade do vídeo está visível. **Pausa** quando sai da tela ou quando a aba fica em segundo plano.
+- **Som:** o cliente liga e desliga no botão. Se o navegador recusar voltar a tocar com som, o vídeo tenta de novo mudo.
+- Tocar no vídeo pausa ou continua. Se o cliente pausou, o vídeo não volta sozinho ao rolar a página.
+- **Sem autoplay** para quem pede menos movimento (`prefers-reduced-motion`), para quem está com economia de dados (`Save-Data`) e para o iPhone em modo de economia de energia (o `play()` é recusado). Nesses casos aparece um botão grande de play sobre a capa, e o vídeo toca com som quando o cliente aperta.
+- O service worker não guarda `.mp4`/`.webm` em cache (a regra dele só pega css, js, imagens e fontes). O vídeo vai sempre direto à rede.
+
+### Arquivos
+- **Novos:** `assets/video/churrascaria-pampulha.webm`, `assets/video/churrascaria-pampulha.mp4` e `assets/video/churrascaria-pampulha-capa.jpg`.
+- **Alterados:** `index.html` (seção `#video`, link no menu e versões `style.css?v=20261210-2` e `script.js?v=20261210-2`), `style.css` (bloco "Vídeo: tour pela casa") e `script.js` (`initTourVideo`).
+
+### Testes (10/12/2026, servidor local, Chromium)
+- **Celular (390×844):** o vídeo carregou o WebM (65,97 s) e tocou mudo ao aparecer. O som ligou e desligou, e o rótulo do botão mudou. Ao sair da tela o vídeo pausou, e ao voltar tocou de novo. Depois de uma pausa feita pelo cliente, ele não voltou sozinho.
+- **MP4:** tocou no navegador (65,97 s).
+- **Computador (1366×800):** pelo link "Vídeo" do menu, o vídeo ficou inteiro abaixo da barra fixa.
+- Nenhum erro de JavaScript no console. Só apareceu o 404 do `favicon.ico`, que já existia.
+- **Não testado:** um iPhone de verdade. Vale abrir no Safari depois de publicar.
+
+### Publicação
+- Commit direto na `main` e push em 10/12/2026. A implantação automática da Hostinger publica o vídeo junto com o site. Ficaram fora do commit, de propósito: o vídeo original de 136 MB, a pasta `.agent-ide/`, `backup-banco.php` e `Logo casarao itau.JPG`.

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="Churrascaria Pampulha - Rodízio de carnes nobres, buffet completo e atendimento especial em Belo Horizonte.">
     <title>Churrascaria Pampulha - A Melhor Churrascaria de BH</title>
-    <link rel="stylesheet" href="style.css?v=20260624-1">
+    <link rel="stylesheet" href="style.css?v=20261210-2">
     <link rel="preconnect" href="https://cdnjs.cloudflare.com">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -32,6 +32,7 @@
                     <li><a href="#cardapio">Cardápio</a></li>
                     <li><a href="#rodizios">Rodízios</a></li>
                     <li><a href="#galeria">Galeria</a></li>
+                    <li><a href="#video">Vídeo</a></li>
                     <li><a href="#eventos">Eventos</a></li>
                     <li><a href="#quem-somos">Quem Somos</a></li>
                     <li><a href="#contato" class="btn-contato">Contate-nos</a></li>
@@ -219,6 +220,37 @@
         </div>
     </section>
 
+    <!-- Vídeo: tour pela casa (vertical, pensado para o celular) -->
+    <section class="tour-video" id="video">
+        <div class="container tour-layout">
+            <div class="tour-text">
+                <span class="section-kicker section-kicker-light">Conheça a casa</span>
+                <h2>Venha conhecer a Pampulha</h2>
+                <p>Da avenida até a sua mesa: um passeio pelo nosso salão amplo e climatizado, preparado para receber famílias, amigos e grandes grupos.</p>
+            </div>
+            <div class="tour-cta">
+                <a href="#contato" class="btn btn-primary">Fazer uma reserva</a>
+            </div>
+            <figure class="tour-frame" data-tour-video>
+                <video class="tour-player" muted loop playsinline preload="none"
+                       poster="assets/video/churrascaria-pampulha-capa.jpg"
+                       aria-label="Vídeo de apresentação da Churrascaria Pampulha: fachada, entrada e salão">
+                    <source data-src="assets/video/churrascaria-pampulha.webm" type="video/webm">
+                    <source data-src="assets/video/churrascaria-pampulha.mp4" type="video/mp4">
+                </video>
+                <button type="button" class="tour-btn tour-play" aria-label="Pausar vídeo">
+                    <i class="fa-solid fa-pause"></i>
+                </button>
+                <button type="button" class="tour-btn tour-som" aria-label="Ligar o som">
+                    <i class="fa-solid fa-volume-xmark"></i>
+                </button>
+                <button type="button" class="tour-start" aria-label="Assistir ao vídeo" hidden>
+                    <i class="fa-solid fa-play"></i>
+                </button>
+            </figure>
+        </div>
+    </section>
+
     <!-- Eventos -->
     <section class="eventos" id="eventos">
         <div class="container eventos-layout">
@@ -357,6 +389,6 @@
         <i class="fab fa-whatsapp"></i>
     </a>
 
-    <script src="script.js"></script>
+    <script src="script.js?v=20261210-2"></script>
 </body>
 </html>

@@ -334,6 +334,134 @@ if (footerYear) {
     startAutoplay();
 })();
 
+// Vídeo "Conheça a casa": só baixa quando chega perto da tela, toca mudo
+// sozinho enquanto está visível e pausa quando sai (economiza dados no celular).
+(function initTourVideo() {
+    const frame = document.querySelector('[data-tour-video]');
+    if (!frame) return;
+
+    const video = frame.querySelector('video');
+    const btnPlay = frame.querySelector('.tour-play');
+    const btnSom = frame.querySelector('.tour-som');
+    const btnStart = frame.querySelector('.tour-start');
+
+    const reduzMovimento = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const economiaDados = !!(navigator.connection && navigator.connection.saveData);
+    let autoplayPermitido = !reduzMovimento && !economiaDados;
+    let carregado = false;
+    let pausadoPeloUsuario = false;
+    let visivel = false;
+
+    function carregar() {
+        if (carregado) return;
+        carregado = true;
+        video.querySelectorAll('source[data-src]').forEach((s) => {
+            s.src = s.dataset.src;
+            s.removeAttribute('data-src');
+        });
+        video.load();
+    }
+
+    function atualizarBotoes() {
+        const tocando = !video.paused;
+        btnPlay.innerHTML = tocando ? '<i class="fa-solid fa-pause"></i>' : '<i class="fa-solid fa-play"></i>';
+        btnPlay.setAttribute('aria-label', tocando ? 'Pausar vídeo' : 'Continuar vídeo');
+        btnSom.innerHTML = video.muted ? '<i class="fa-solid fa-volume-xmark"></i>' : '<i class="fa-solid fa-volume-high"></i>';
+        btnSom.setAttribute('aria-label', video.muted ? 'Ligar o som' : 'Desligar o som');
+    }
+
+    function mostrarInicio() {
+        btnStart.hidden = false;
+        frame.classList.add('is-parado-inicio');
+    }
+
+    function tocar() {
+        carregar();
+        const p = video.play();
+        if (p && p.catch) {
+            // Ex.: iPhone em modo de economia de energia bloqueia o autoplay.
+            // Se foi recusado por estar com som, tenta de novo sem som.
+            p.catch(() => {
+                if (!video.muted) {
+                    video.muted = true;
+                    tocar();
+                    return;
+                }
+                autoplayPermitido = false;
+                mostrarInicio();
+            });
+        }
+    }
+
+    video.addEventListener('play', () => {
+        btnStart.hidden = true;
+        frame.classList.remove('is-parado-inicio');
+        atualizarBotoes();
+    });
+    video.addEventListener('pause', atualizarBotoes);
+    video.addEventListener('volumechange', atualizarBotoes);
+
+    btnStart.addEventListener('click', () => {
+        pausadoPeloUsuario = false;
+        autoplayPermitido = true;
+        video.muted = false; // o cliente pediu para assistir: toca com som
+        tocar();
+    });
+
+    btnPlay.addEventListener('click', () => {
+        if (video.paused) {
+            pausadoPeloUsuario = false;
+            tocar();
+        } else {
+            pausadoPeloUsuario = true;
+            video.pause();
+        }
+    });
+
+    video.addEventListener('click', () => btnPlay.click());
+
+    btnSom.addEventListener('click', () => {
+        video.muted = !video.muted;
+        if (!video.muted && video.paused) {
+            pausadoPeloUsuario = false;
+            tocar();
+        }
+    });
+
+    if (!autoplayPermitido) mostrarInicio();
+
+    if (!('IntersectionObserver' in window)) {
+        carregar();
+        if (autoplayPermitido) tocar();
+        return;
+    }
+
+    // Começa a baixar um pouco antes de o vídeo aparecer na tela.
+    new IntersectionObserver((entries, obs) => {
+        if (entries.some((e) => e.isIntersecting)) {
+            if (autoplayPermitido) carregar();
+            obs.disconnect();
+        }
+    }, { rootMargin: '300px 0px' }).observe(frame);
+
+    // Toca quando pelo menos metade está visível; pausa quando sai.
+    new IntersectionObserver((entries) => {
+        entries.forEach((entry) => {
+            visivel = entry.isIntersecting;
+            if (visivel) {
+                if (autoplayPermitido && !pausadoPeloUsuario) tocar();
+            } else if (!video.paused) {
+                video.pause();
+            }
+        });
+    }, { threshold: 0.5 }).observe(frame);
+
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden && !video.paused) video.pause();
+        else if (!document.hidden && visivel && autoplayPermitido && !pausadoPeloUsuario) tocar();
+    });
+})();
+
 // Melhorar UX com feedback visual nos botões
 document.querySelectorAll('.btn').forEach(btn => {
     btn.addEventListener('click', function() {
